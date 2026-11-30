@@ -57,10 +57,11 @@ test('all displayed places can reach AI with explicit context and consent; keys 
  const sent=JSON.parse(payload.messages[1].content);assert.equal(sent.sources.filter(s=>s.kind==='map').length,10);assert(!JSON.stringify(payload).includes('map-test-key-only'));assert(!JSON.stringify(payload).includes('model-test-key-only'));
 });
 
-test('map quotas survive reset and errors cannot leak upstream credentials',async t=>{
+test('map usage is unlimited and errors cannot leak upstream credentials',async t=>{
  const {request}=await setup(t,async()=>new Response(JSON.stringify({status:'0',infocode:'10001',info:'map-test-key-only private upstream'})));await enable(request,1);
  const r=await request('places/search',{keyword:'咖啡',scope:'city',consent:true});assert.equal(r.status,502);assert(!JSON.stringify(r).includes('map-test-key-only'));assert.match(r.error,/Key/);
- await request('action',{action:'reset'});assert.equal((await request('places/search',{keyword:'咖啡',scope:'city',consent:true})).status,429);assert.equal((await request('state')).ai.places.usedToday,1);
+ await request('action',{action:'reset'});
+ const next=await request('places/search',{keyword:'咖啡',scope:'city',consent:true});assert.equal(next.status,502);assert.equal((await request('state')).ai.places.usedToday,2);
 });
 
 test('map failure does not fabricate or reuse a stale successful result',async()=>{

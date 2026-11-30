@@ -4,12 +4,21 @@
   "model": "",
   "apiKey": "",
   "endpoint": "",
-  "dailyLimit": 50,
   "publicMode": false,
   "demoIdentities": true,
   "places": {
     "enabled": false,
+    "apiKey": ""
+  },
+  "search": {
+    "enabled": false,
+    "provider": "deepseek",
+    "mode": "web_first",
     "apiKey": "",
-    "dailyLimit": 50
+    "agents": ["affairs"],
+    "identities": ["admin", "team", "student"],
+    "timeoutMs": 8000,
+    "maxResults": 4,
+    "officialDomains": ["nytdc.edu.cn", "njupt.edu.cn"]
   }
 }

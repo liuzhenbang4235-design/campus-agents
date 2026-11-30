@@ -34,7 +34,7 @@ function assertNoKey(value){
  assert.equal(text.includes('stale-disk-key'),false);
 }
 
-test('applyProviderEnv fills provider config from env and keeps the default daily limit',()=>{
+test('applyProviderEnv fills provider config from env without adding a daily cap',()=>{
  const disk={provider:'deepseek',apiKeys:{deepseek:'stale-disk-key'},models:{deepseek:'old-model'},enabled:false,dailyLimit:80};
  const frozen=structuredClone(disk);
  const over=applyProviderEnv(disk,aiEnv());
@@ -43,12 +43,10 @@ test('applyProviderEnv fills provider config from env and keeps the default dail
  assert.equal(over.provider,'deepseek');
  assert.equal(over.apiKeys.deepseek,KEY);
  assert.equal(over.models.deepseek,'deepseek-chat');
- assert.equal(over.dailyLimit,80);
- assert.equal(applyProviderEnv({dailyLimit:80},{}).dailyLimit,80);
- assert.equal(applyProviderEnv({dailyLimit:80},{CAMPUS_AI_DAILY_LIMIT:''}).dailyLimit,50);
- assert.equal(applyProviderEnv({dailyLimit:80},{CAMPUS_AI_DAILY_LIMIT:'nope'}).dailyLimit,50);
- assert.equal(applyProviderEnv({dailyLimit:80},{CAMPUS_AI_DAILY_LIMIT:'0'}).dailyLimit,50);
- assert.equal(applyProviderEnv({},{CAMPUS_AI_DAILY_LIMIT:'12'}).dailyLimit,12);
+ assert.equal(over.dailyLimit,undefined);
+ assert.equal(applyProviderEnv({dailyLimit:80},{}).dailyLimit,undefined);
+ assert.equal(applyProviderEnv({dailyLimit:80},{CAMPUS_AI_DAILY_LIMIT:''}).dailyLimit,undefined);
+ assert.equal(applyProviderEnv({},{CAMPUS_AI_DAILY_LIMIT:'12'}).dailyLimit,undefined);
  for(const value of ['true','TRUE','1','yes','Yes','on'])assert.equal(applyProviderEnv({},{CAMPUS_AI_ENABLED:value}).enabled,true);
  for(const value of ['false','0','no','off','NO'])assert.equal(applyProviderEnv({enabled:true},{CAMPUS_AI_ENABLED:value}).enabled,false);
  assert.equal(applyProviderEnv({enabled:true,provider:'qwen'},{CAMPUS_AI_ENABLED:''}).enabled,true);
@@ -71,7 +69,7 @@ test('env vars alone make ready() true and chat calls the cloud model',async t=>
  assert.equal(before.ai.provider,'deepseek');
  assert.equal(before.ai.model,'deepseek-chat');
  assert.equal(before.ai.hasKey,true);
- assert.equal(before.ai.dailyLimit,50);
+ assert.equal(before.ai.dailyLimit,undefined);
  assert.deepEqual(before.ai.keys,{qwen:false,deepseek:true,doubao:false});
  assert.equal(before.ai.apiKey,undefined);
  assert.equal(before.ai.apiKeys,undefined);
@@ -103,18 +101,18 @@ test('env vars alone make ready() true and chat calls the cloud model',async t=>
  assertNoKey(state);
 });
 
-test('a missing disk key still uses the env key, including daily limit and a second process',async t=>{
+test('a missing disk key still uses the env key and model calls are unlimited',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'campus-agent-test-'));
  const configFile=path.join(dir,'config.json');
  fs.writeFileSync(configFile,JSON.stringify({enabled:false,provider:'doubao',apiKey:'',model:'',dailyLimit:50}));
  const seen=[];
- const env=aiEnv({CAMPUS_AI_DAILY_LIMIT:'1',CAMPUS_AI_ENABLED:'yes'});
+ const env=aiEnv({CAMPUS_AI_ENABLED:'yes'});
  const app=createApp({dataDir:path.join(dir,'data'),configFile,env,fetchImpl:async(_url,init)=>{seen.push(init.headers.Authorization);return modelResponse('云端回答',[])}});
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  assert.equal(app.status().ready,true);
  assert.equal(app.status().hasKey,true);
  assert.equal(app.status().provider,'deepseek');
- assert.equal(app.status().dailyLimit,1);
+ assert.equal(app.status().dailyLimit,undefined);
  assert.equal(JSON.parse(fs.readFileSync(configFile,'utf8')).apiKey,'');
  assert.equal(fs.readFileSync(configFile,'utf8').includes(KEY),false);
  await new Promise(r=>app.server.listen(0,'127.0.0.1',r));
@@ -132,9 +130,10 @@ test('a missing disk key still uses the env key, including daily limit and a sec
  assert.equal(first.message.mode,'ai_general');
  assert.doesNotMatch(first.message.text,/还没接上云端模型/);
  const second=await request('chat',{agentId:'affairs',question:'学生证怎么补办？',cloudConsent:true});
- assert.equal(second.status,429);
- assert.match(second.error,/每日调用上限/);
- assert.deepEqual(seen,['Bearer '+KEY]);
+ assert.equal(second.status,200);
+ assert.equal(second.message.mode,'ai_general');
+ assert.equal(second.ai.usedToday,2);
+ assert.deepEqual(seen,['Bearer '+KEY,'Bearer '+KEY]);
  const again=createApp({dataDir:path.join(dir,'data'),configFile,env,fetchImpl:async()=>{throw new Error('must not call')}});
  t.after(()=>again.server.close());
  assert.equal(again.status().ready,true);
@@ -166,7 +165,7 @@ test('an env key wins over a stale disk key and is not written back or returned'
  assert.equal(state.ai.ready,true);
  assert.equal(state.ai.model,'deepseek-chat');
  assert.equal(state.ai.hasKey,true);
- assert.equal(state.ai.dailyLimit,40);
+ assert.equal(state.ai.dailyLimit,undefined);
  const chat=await call('chat',{agentId:'affairs',question:'学生证怎么补办？',cloudConsent:true});
  assert.equal(chat.message.mode,'ai');
  assert.doesNotMatch(chat.message.text,/还没接上云端模型/);
