@@ -16,7 +16,7 @@ async function setup(t,fetchImpl,extra={}){
 }
 const modelResponse=(answer='示例学生证补办需要照片和申请表。[1]',citations=[1])=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({answer,citations})}}],usage:{total_tokens:80}}),{status:200});
 async function enable(request,limit=50){await request('session',{profile:'admin'});const r=await request('config',{model:'ep-test-only',apiKey:'test-key-not-real',enabled:true,dailyLimit:limit,consent:true});assert.equal(r.status,200)}
-const webSearchConfig={enabled:true,provider:'bocha',apiKey:'search-test-key',agents:['affairs'],identities:['admin','team'],timeoutMs:8000,maxResults:4,officialDomains:['nytdc.edu.cn']};
+const webSearchConfig={enabled:true,provider:'bocha',apiKey:'search-test-key',agents:['affairs'],identities:['admin','team'],timeoutMs:8000,maxResults:4,campusQueryMode:'single',officialDomains:['nytdc.edu.cn']};
 const searchResponse=rows=>new Response(JSON.stringify({code:200,data:{webPages:{value:rows}}}),{status:200});
 
 test('chunking retains final text and filters unapproved, offline and other agent documents',()=>{
@@ -68,7 +68,7 @@ test('unconfigured retrieval summary stays readable and light on dates',async t=
  if(r.message.sources[0].date)assert.ok(!r.message.text.includes(r.message.sources[0].date),'student summary should not stack source dates');
  assert.doesNotMatch(r.message.text,/(请再核对官方最新通知.*){2}/s);
 });
-test('retrieval bullets expose source URLs as plain http(s) lines',async t=>{
+test('retrieval bullets keep titles without exposing source URLs',async t=>{
  const {request,opts}=await setup(t,()=>{throw Error('must not call')});
  const up=await request('action',{action:'upload',agent:'affairs',title:'证卡补办链接说明',source:'演示官网',content:'学生证补办可先在示例窗口提交申请，再到服务中心领取。',sourceUrl:'https://example.com/campus/student-id',publishedAt:'2026-09-01',collectedAt:'2026-09-20',sourceKind:'official',cloudAllowed:true});
  const d=up.state.docs.find(x=>x.title==='证卡补办链接说明');
@@ -78,7 +78,7 @@ test('retrieval bullets expose source URLs as plain http(s) lines',async t=>{
  const r=await request('chat',{agentId:'affairs',question:'证卡补办链接说明怎么弄'});
  assert.equal(r.message.mode,'retrieval');
  assert.match(r.message.text,/• .*证卡补办链接说明/);
- assert.match(r.message.text,/https:\/\/example\.com\/campus\/student-id/);
+ assert.doesNotMatch(r.message.text,/https:\/\/example\.com\/campus\/student-id/);
  assert.match(r.message.text,/请再核对官方最新通知/);
 });
 test('greetings give local guidance without pretending the model was contacted',async t=>{
@@ -173,7 +173,7 @@ test('Doubao adapter sends only selected approved fragments and never exposes ke
  assert.equal(payload.messages.length,2);assert.ok(payload.messages[1].content.includes('补办'));assert.ok(!payload.messages[1].content.includes('图书馆'));assert.ok(!payload.messages[1].content.includes('失物招领'));
 });
 
-test('config accepts qwen and deepseek providers and routes to their endpoints without doubao thinking flag',async t=>{
+test('config accepts qwen and deepseek providers and routes to their endpoints; deepseek disables thinking like doubao',async t=>{
  let seen=[];const {request}=await setup(t,async(u,init)=>{seen.push({url:u,body:JSON.parse(init.body)});return modelResponse()});
  await request('session',{profile:'admin'});
  let r=await request('config',{provider:'qwen',model:'qwen-plus',apiKey:'test-key-not-real',enabled:true,dailyLimit:50,consent:true});
@@ -183,7 +183,7 @@ test('config accepts qwen and deepseek providers and routes to their endpoints w
  r=await request('config',{provider:'deepseek',model:'deepseek-chat',apiKey:'test-key-not-real',enabled:true,dailyLimit:50,consent:true});
  assert.equal(r.status,200);assert.equal(r.ai.provider,'deepseek');
  r=await request('chat',{agentId:'affairs',question:'学生证补办',cloudConsent:true});assert.equal(r.status,200);
- assert.equal(seen[1].url,'https://api.deepseek.com/chat/completions');assert.equal(seen[1].body.thinking,undefined);
+ assert.equal(seen[1].url,'https://api.deepseek.com/chat/completions');assert.deepEqual(seen[1].body.thinking,{type:'disabled'});assert.equal(seen[1].body.max_tokens,3000);
  r=await request('config',{provider:'not-a-real-vendor',model:'x',apiKey:'k',enabled:false,dailyLimit:50});
  assert.equal(r.status,400);
 });
@@ -279,7 +279,9 @@ test('campus canteen questions return local map cards without search or model',a
  assert.equal(r.status,200);assert.equal(r.message.mode,'map');assert.equal(searchCalls,0);assert.equal(modelCalls,0);
  assert.equal(r.message.sources.length,2);
  assert.ok(r.message.sources.every(s=>s.sourceType==='map'&&s.mapProvider==='local'&&/^https:\/\/www\.openstreetmap\.org\/way\/\d+$/.test(s.sourceUrl)));
- assert.match(r.message.text,/本地地图快照，非实时/);assert.match(r.message.text,/点下面的地图链接/);
+ assert.match(r.message.text,/本地地图快照，非实时/);
+ assert.doesNotMatch(r.message.text,/点下面的地图链接/);
+ assert.match(r.message.text,/校园地图或地图 App/);
 });
 
 test('a named canteen returns only that local map card',async t=>{
@@ -316,6 +318,7 @@ test('unlisted places keep the generic map link when search returns nothing',asy
  const r=await request('chat',{agentId:'affairs',question:'教学楼在哪里',cloudConsent:true,webConsent:true});
  assert.equal(r.status,200);assert.equal(modelCalls,0);assert.equal(r.message.mode,'map');
  assert.equal(r.message.sources.length,1);assert.equal(r.message.sources[0].sourceType,'map');assert.match(r.message.text,/暂未收录/);
+ assert.doesNotMatch(r.message.text,/点下面的通用地图搜索链接/);assert.match(r.message.text,/校园地图或地图 App/);
 });
 
 test('mixed location and errand questions stay on the normal web path',async t=>{
@@ -356,6 +359,18 @@ test('web search runs only when local knowledge is empty and labels web sources'
  assert.equal(r.ai.search.usedToday,1);assert.equal(r.ai.search.hasKey,true);assert.ok(!JSON.stringify(r).includes('search-test-key'));
 });
 
+test('web format fallback uses the plain web-content label',async t=>{
+ const {request}=await setup(t,async()=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:'not json'}}]}),{status:200}),{search:webSearchConfig,searchFetchImpl:async()=>searchResponse([{name:'扬州天气',url:'https://www.example.com/weather',summary:'晴，20—28℃',siteName:'example.com'}])});
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'今天扬州天气怎么样',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);
+ assert.equal(r.message.mode,'web_retrieval');
+ assert.match(r.message.text,/^这是联网搜索到的内容：/);
+ assert.match(r.message.text,/（联网搜索）/);
+ assert.doesNotMatch(r.message.text,/https?:\/\//);
+ assert.doesNotMatch(r.message.text,/格式没通过核对/);
+});
+
 test('web search failure falls back to a model general answer',async t=>{
  let modelCalls=0;
  const {request}=await setup(t,async()=>{modelCalls++;return modelResponse('这是一般建议。',[])},{search:webSearchConfig,searchFetchImpl:async()=>{throw new Error('network down')}});
@@ -377,6 +392,37 @@ test('web sources remain visible when the model is not configured',async t=>{
  await request('session',{profile:'admin'});
  const r=await request('chat',{agentId:'affairs',question:'今天扬州天气怎么样',cloudConsent:true,webConsent:true});
  assert.equal(r.status,200);assert.equal(r.message.mode,'web_retrieval');assert.equal(r.message.sources[0].sourceType,'web');assert.match(r.message.text,/联网搜索到这些网页/);
+ assert.doesNotMatch(r.message.text,/https?:\/\//);
+ assert.equal(r.message.sources[0].sourceUrl,'https://www.example.com/weather');
+});
+
+test('web model answers hide raw urls but keep citations and sources',async t=>{
+ const {request}=await setup(t,async()=>modelResponse('扬州今天晴。[1]\nhttps://www.example.com/weather',[1]),{search:webSearchConfig,searchFetchImpl:async()=>searchResponse([{name:'扬州天气',url:'https://www.example.com/weather',summary:'晴，20—28℃'}])});
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'今天扬州天气怎么样',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'web');
+ assert.match(r.message.text,/扬州今天晴/);assert.match(r.message.text,/\[1\]/);
+ assert.doesNotMatch(r.message.text,/https?:\/\//);
+ assert.equal(r.message.sources[0].sourceUrl,'https://www.example.com/weather');
+});
+
+test('web model answers keep markdown link labels without urls',async t=>{
+ const {request}=await setup(t,async()=>modelResponse('可查看[原文](https://www.example.com/weather)核对。[1]',[1]),{search:webSearchConfig,searchFetchImpl:async()=>searchResponse([{name:'扬州天气',url:'https://www.example.com/weather',summary:'晴，20—28℃'}])});
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'今天扬州天气怎么样',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'web');
+ assert.match(r.message.text,/可查看原文核对/);
+ assert.doesNotMatch(r.message.text,/https?:\/\//);
+});
+
+test('web answers containing only a url fall back to a readable notice',async t=>{
+ const {request}=await setup(t,async()=>modelResponse('https://www.example.com/weather',[]),{search:webSearchConfig,searchFetchImpl:async()=>searchResponse([{name:'扬州天气',url:'https://www.example.com/weather',summary:'晴，20—28℃'}])});
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'今天扬州天气怎么样',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'web_general');
+ assert.equal(r.message.text,'已获取联网搜索结果，但这次没能整理成可用回答，请换个问法。');
+ assert.doesNotMatch(r.message.text,/来源卡片/);
+ assert.equal(r.message.sources[0].sourceType,'web');
 });
 
 test('web search is not capped by a daily quota',async t=>{
@@ -396,6 +442,111 @@ test('web search queries redact student identifiers',async t=>{
  await request('chat',{agentId:'affairs',question:'学号20210001 手机13800138000 今天扬州天气怎么样',cloudConsent:true,webConsent:true});
  assert.match(sentQuery,/\[学号\]/);assert.match(sentQuery,/\[手机号\]/);assert.ok(!sentQuery.includes('20210001'));assert.ok(!sentQuery.includes('13800138000'));
 });
+test('campus search prioritizes official site then WeChat then other sites',async t=>{
+ const queries=[];
+ const {request}=await setup(t,async()=>modelResponse('学生证补办可参考网页。[1][2][3]',[1,2,3]),{
+  search:{...webSearchConfig,campusQueryMode:'tiered'},
+  searchFetchImpl:async(url,opts)=>{
+   const query=JSON.parse(opts.body).query;queries.push(query);
+   if(query.startsWith('site:nytdc.edu.cn'))return searchResponse([{name:'官网学生证通知',url:'https://xgc.nytdc.edu.cn/notice',summary:'官网'}]);
+   if(query.startsWith('site:mp.weixin.qq.com'))return searchResponse([{name:'公众号补办说明',url:'https://mp.weixin.qq.com/s/abc',summary:'公众号',site_name:'微信公众平台'}]);
+   return searchResponse([{name:'其他网站说明',url:'https://example.com/news',summary:'其他',site_name:'example.com'}]);
+  }
+ });
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'学生证怎么补办',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);
+ assert.equal(queries.length,3);
+ assert.ok(queries.some(query=>query.startsWith('site:nytdc.edu.cn')));
+ assert.ok(queries.some(query=>query.startsWith('site:mp.weixin.qq.com')));
+ const web=r.message.sources.filter(source=>source.sourceType==='web');
+ assert.deepEqual(web.map(source=>source.sourceUrl),['https://xgc.nytdc.edu.cn/notice','https://mp.weixin.qq.com/s/abc','https://example.com/news']);
+ assert.deepEqual(web.map(source=>source.sourceTier),['official','wechat','other']);
+ assert.deepEqual(web.map(source=>source.sourceLabel),['学校官网','微信公众号（未核验账号）','其他网站']);
+ assert.equal(r.ai.search.usedToday,1);
+});
+
+test('advice questions request a full guide with the shared 3000 token budget',async t=>{
+ let body;
+ const guide='📝 准备阶段\n'+('先想清楚请假理由、时间和课程安排，再联系辅导员。'.repeat(30));
+ const {request}=await setup(t,async(url,init)=>{body=JSON.parse(init.body);return modelResponse(guide,[])},{
+  search:{...webSearchConfig,campusQueryMode:'single'},
+  searchFetchImpl:async()=>searchResponse([{name:'学生考勤办法',url:'https://xgc.nytdc.edu.cn/leave',summary:'请假需提前办理'}])
+ });
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'怎么和辅导员请假',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);
+ assert.equal(body.max_tokens,3000);
+ const system=body.messages[0].content;
+ assert.match(system,/办事方法\/沟通建议类问题/);
+ assert.match(system,/800—1500/);
+ assert.equal(r.message.text,guide);
+ assert.equal(r.message.mode,'web_general');
+ assert.ok(r.message.sources.length>=1);
+});
+
+test('advice questions keep a useful answer when one citation is out of range',async t=>{
+ const {request}=await setup(t,async()=>modelResponse('先说结论：理由要具体。[99]\n准备材料。[1]',[1]),{
+  search:{...webSearchConfig,campusQueryMode:'single'},
+  searchFetchImpl:async()=>searchResponse([{name:'学生考勤办法',url:'https://xgc.nytdc.edu.cn/leave',summary:'请假需提前办理'}])
+ });
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'怎么和辅导员请假',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);
+ assert.equal(r.message.mode,'web');
+ assert.doesNotMatch(r.message.text,/\[99\]/);
+ assert.match(r.message.text,/理由要具体/);
+ assert.match(r.message.text,/\[1\]/);
+ assert.equal(r.message.sources.length,1);
+});
+
+test('advice question format failure uses a short note instead of web bullets',async t=>{
+ const {request}=await setup(t,async()=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:'not json'}}]}),{status:200}),{
+  search:{...webSearchConfig,campusQueryMode:'single'},
+  searchFetchImpl:async()=>searchResponse([{name:'学生考勤办法',url:'https://xgc.nytdc.edu.cn/leave',summary:'请假需提前办理'}])
+ });
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'怎么和辅导员请假',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);
+ assert.equal(r.message.mode,'web_retrieval');
+ assert.match(r.message.text,/这次没能把完整攻略整理出来/);
+ assert.doesNotMatch(r.message.text,/这是联网搜索到的内容/);
+ assert.doesNotMatch(r.message.text,/• /);
+ assert.equal(r.message.sources.length,1);
+});
+
+test('school fact questions use the same 3000 token budget and campus query plan',async t=>{
+ let body;
+ const queries=[];
+ const {request}=await setup(t,async(url,init)=>{body=JSON.parse(init.body);return modelResponse('学生证补办需要照片和申请表。[1]',[1])},{
+  search:{...webSearchConfig,campusQueryMode:'tiered'},
+  searchFetchImpl:async(url,opts)=>{queries.push(JSON.parse(opts.body).query);return searchResponse([{name:'官网补办通知',url:'https://xgc.nytdc.edu.cn/id',summary:'补办'}])}
+ });
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'学生证怎么补办',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);
+ assert.equal(body.max_tokens,3000);
+ assert.equal(queries.length,3);
+ assert.equal(r.message.mode,'web');
+});
+
+test('generate parses JSON wrapped in a code fence',async()=>{
+ const src=retrieve(seed.docs,'affairs','学生证补办'),a=seed.agents.find(a=>a.id==='affairs'),config={provider:'doubao',model:'test',apiKey:'test'};
+ const content='```json\n'+JSON.stringify({answer:'准备照片和申请表。[1]',citations:[1]})+'\n```';
+ const r=await generate(config,a,'学生证怎么补办',src,async()=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content}}],usage:{total_tokens:80}}),{status:200}));
+ assert.equal(r.mode,'ai');
+ assert.match(r.text,/准备照片/);
+ assert.equal(r.sources.length,1);
+});
+
+test('generate extracts JSON from leading and trailing prose',async()=>{
+ const src=retrieve(seed.docs,'affairs','学生证补办'),a=seed.agents.find(a=>a.id==='affairs'),config={provider:'doubao',model:'test',apiKey:'test'};
+ const content='以下是回答：\n'+JSON.stringify({answer:'准备照片和申请表。[1]',citations:[1]})+'\n请核对。';
+ const r=await generate(config,a,'学生证怎么补办',src,async()=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content}}],usage:{total_tokens:80}}),{status:200}));
+ assert.equal(r.mode,'ai');
+ assert.match(r.text,/准备照片/);
+ assert.equal(r.sources.length,1);
+});
 
 test('citation representation differences preserve known sources without rejecting the answer',async()=>{
  const src=retrieve(seed.docs,'affairs','学生证补办'),a=seed.agents.find(a=>a.id==='affairs'),config={provider:'doubao',model:'test',apiKey:'test'};
@@ -405,8 +556,8 @@ test('citation representation differences preserve known sources without rejecti
  await assert.rejects(()=>generate(config,a,'问题',src,async()=>modelResponse('错误引用【99】',[])),/无效引用/);
 });
 test('invalid model citations fall back to real excerpts and conversation remains usable',async t=>{
- let calls=0;const {request}=await setup(t,async()=>++calls===1?modelResponse('绝不能显示的编造内容[99]',[99]):modelResponse());await enable(request);
- const r=await request('chat',{agentId:'affairs',question:'学生证丢了',cloudConsent:true});assert.equal(r.status,200);assert.equal(r.message.mode,'format_fallback');assert.ok(!r.message.text.includes('绝不能显示'));assert.equal(r.message.sources[0].docId,'d3');
+ let calls=0;const {request}=await setup(t,async()=>++calls<=2?modelResponse('绝不能显示的编造内容[99]',[99]):modelResponse());await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'学生证丢了',cloudConsent:true});assert.equal(r.status,200);assert.equal(r.message.mode,'format_fallback');assert.ok(!r.message.text.includes('绝不能显示'));assert.equal(r.message.sources[0].docId,'d3');assert.equal(calls,2);
  const next=await request('chat',{agentId:'affairs',question:'学生证补办',cloudConsent:true});assert.equal(next.status,200);assert.equal(next.message.mode,'ai');assert.equal(next.ai.usedToday,2);
 });
 test('invalid answer with no sources produces a truthful clarification without fabricated facts',async t=>{

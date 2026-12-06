@@ -62,7 +62,8 @@ test('applyProviderEnv fills provider config from env without adding a daily cap
 
 test('env vars alone make ready() true and chat calls the cloud model',async t=>{
  const seen=[];
- const {request,opts}=await setup(t,aiEnv(),async(_url,init)=>{seen.push(init.headers.Authorization);return modelResponse()});
+ // 没有资料的问题返回空引用，避免把“引用越界后的重试”混进调用次数断言。
+ const {request,opts}=await setup(t,aiEnv(),async(_url,init)=>{seen.push(init.headers.Authorization);const {sources}=JSON.parse(JSON.parse(init.body).messages[1].content);return sources.length?modelResponse():modelResponse('云端通用回答',[])});
  const before=await request('config');
  assert.equal(before.ai.ready,true);
  assert.equal(before.ai.enabled,true);

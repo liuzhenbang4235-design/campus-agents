@@ -325,11 +325,11 @@ globalThis.__myPage=myRequestsPage();
  assert.match(chat,/chat-layout solo/);
  assert.match(chat,/直接联网搜索/);
  assert.doesNotMatch(chat,/cloud-consent|已审核知识库|火山方舟|我同意将当前问题/);
- assert.match(chat,/· 联网搜索 ↗<\/a>/);
- assert.match(chat,/第一食堂 · © OpenStreetMap contributors/);
+ assert.doesNotMatch(chat,/source-btn|answer-sources|联网搜索 ↗|第一食堂 · © OpenStreetMap contributors/);
  assert.match(chat,/id="chat-form"/);
- assert.match(chat,/https:\/\/xgc\.nytdc\.edu\.cn\/guide/);
- assert.match(chat,/是否开聊/);
+ assert.match(chat,/补办需要照片/);
+ assert.doesNotMatch(chat,/https:\/\/xgc\.nytdc\.edu\.cn\/guide/);
+ assert.doesNotMatch(chat,/是否开聊/);
  assert.doesNotMatch(chat,/豆包已接上|还没接上云端|份已审核资料|查看来源|Enter 发送|Shift \+ Enter|今日云端调用/);
  const team=ctx.__team;
  assert.match(team,/团队工作台/);
@@ -356,10 +356,8 @@ globalThis.__myPage=myRequestsPage();
  assert.match(ctx.__adminPage,/主动下架/);
  assert.doesNotMatch(ctx.__adminChat,/已审核知识库|回答规则/);
  assert.match(ctx.__adminChat,/份已审核资料/);
- assert.match(ctx.__adminChat,/查看来源/);
- assert.match(ctx.__adminChat,/· 联网搜索 ↗<\/a>/);
  assert.match(ctx.__adminChat,/class="answer-mode mode-map">地图结果</);
- assert.match(ctx.__adminChat,/第一食堂 · © OpenStreetMap contributors/);
+ assert.doesNotMatch(ctx.__adminChat,/查看来源|source-btn|answer-sources|联网搜索 ↗|第一食堂 · © OpenStreetMap contributors/);
  assert.doesNotMatch(ctx.__adminChat,/未审核/);
  assert.doesNotMatch(ctx.__adminChat,/历史回答/);
  assert.match(ctx.__adminChat,/直接联网搜索/);
@@ -935,7 +933,7 @@ state={version:2,agents:[
  'student:affairs':[
   {role:'user',text:'校园一卡通丢了怎么办？'},
   {role:'assistant',text:'补办需要照片。\\nhttps://xgc.nytdc.edu.cn/guide',mode:'web_retrieval',sources:[
-   {citation:1,sourceType:'web',title:'扬州天气',sourceUrl:'https://www.example.com/weather',siteName:'example.com',retrievedAt:'2026-11-27T10:00:00.000Z'},
+   {citation:1,sourceType:'web',title:'扬州天气',sourceUrl:'https://www.example.com/weather',siteName:'example.com',sourceTier:'official',sourceLabel:'学校官网',retrievedAt:'2026-11-27T10:00:00.000Z'},
    {citation:2,sourceType:'map',title:'第一食堂',sourceUrl:'https://www.openstreetmap.org/way/361850972'},
    {citation:3,title:'学生证补办',docId:'d1'}
   ]}
@@ -961,6 +959,7 @@ currentProfile='student';
 location.hash='#chat/life';
 globalThis.__lifeShell=shell(chat());
 globalThis.__fmt=formatBubble;
+globalThis.__displayAnswer=displayAnswer;
 `,ctx);
  const thread=ctx.__thread,empty=ctx.__empty;
  // 侧栏进入、已有对话：白底整页布局，头部 + 对话区 + 输入框。
@@ -974,14 +973,19 @@ globalThis.__fmt=formatBubble;
  assert.match(thread,/class="message user"><div class="bubble">校园一卡通丢了怎么办？<\/div>/);
  assert.match(thread,/class="message assistant"/);
  assert.match(thread,/class="answer-mode mode-web_retrieval">联网搜索</);
- assert.match(thread,/class="answer-sources"/);
- assert.match(thread,/· 联网搜索 ↗<\/a>/);
- assert.match(thread,/第一食堂 · © OpenStreetMap contributors/);
+ assert.doesNotMatch(thread,/class="answer-sources"/);
+ assert.doesNotMatch(thread,/· 联网搜索 ↗<\/a>/);
+ assert.doesNotMatch(thread,/class="source-btn web-source tier-official"/);
+ assert.doesNotMatch(thread,/<span class="source-tier tier-official">学校官网<\/span>/);
+ assert.doesNotMatch(thread,/第一食堂 · © OpenStreetMap contributors/);
  assert.doesNotMatch(thread,/学生证补办|查看来源|份已审核资料|chat-welcome|chat-box|Enter 发送/);
+ // 聊天回答无论来源类型都不展示链接、引用编号和来源卡片。
+ assert.doesNotMatch(thread,/xgc\.nytdc\.edu\.cn\/guide/);
+ assert.doesNotMatch(thread,/\[1\]/);
  assert.match(thread,/class="suggestions chat-followups"/);
  assert.match(thread,/id="chat-form"><div class="composer-box"><textarea name="question"[^>]*maxlength="500"><\/textarea>/);
  assert.match(thread,/class="composer-hint">直接联网搜索。<\/span><button class="composer-send" type="submit" aria-label="发送"/);
- assert.match(thread,/请核对引用来源及原文日期；每条问题独立处理。<\/p>/);
+ assert.match(thread,/回答仅供参考，重要事项请以学校最新通知为准；追问会结合当前对话理解。<\/p>/);
  // 助手团进入、没有对话：居中欢迎语 + 为你推荐 + 返回找助手。
  assert.match(empty,/class="chat-welcome"/);
  assert.match(empty,/<h1 class="chat-greeting">你好，有什么可以帮你？<\/h1><p class="chat-sub">补办证件、办事材料<\/p>/);
@@ -1026,6 +1030,47 @@ globalThis.__fmt=formatBubble;
  assert.doesNotMatch(unsafe,/<img/);
  assert.match(unsafe,/<strong>安全<\/strong>/);
  assert.match(fmt('https://xgc.nytdc.edu.cn/guide'),/<a href="https:\/\/xgc\.nytdc\.edu\.cn\/guide"/);
+ // 聊天回答统一隐藏链接和引用编号，所有来源类型一致。
+ const display=ctx.__displayAnswer;
+ assert.equal(display({text:'补办见 https://xgc.nytdc.edu.cn/guide',sources:[{sourceType:'web'}]}),'补办见');
+ assert.equal(display({text:'补办见 https://xgc.nytdc.edu.cn/guide',sources:[{sourceType:'doc'}]}),'补办见');
+ assert.equal(display({text:'可查看[原文](https://www.example.com/a)核对',sources:[{sourceType:'web'}]}),'可查看原文核对');
+ assert.equal(display({text:'准备照片。[1] 材料【2】\n\n参考资料：[1] [2]',sources:[{sourceType:'web'}]}),'准备照片。 材料');
+ assert.equal(display({text:'准备照片。[1]',sources:[]}),'准备照片。');
+ // Markdown 标题：清掉开头和结尾井号，映射成对话内的 h3/h4。
+ const heading=fmt('### 央视新闻 ####');
+ assert.match(heading,/<h3 class="answer-h3">央视新闻<\/h3>/);
+ assert.doesNotMatch(heading,/#/);
+ assert.match(fmt('#### 深度解读'),/<h4 class="answer-h4">深度解读<\/h4>/);
+ assert.match(fmt('# C#'),/<h3 class="answer-h3">C#<\/h3>/);
+ // Markdown 链接：文字不能残留，href 不能被右括号污染。
+ const linked=fmt('[链接](https://example.com)');
+ assert.match(linked,/<a href="https:\/\/example\.com\/" target="_blank" rel="noopener noreferrer">链接<\/a>/);
+ assert.doesNotMatch(linked,/\[链接\]\(/);
+ assert.match(fmt('[官网](https://example.com/a_(b))'),/<a href="https:\/\/example\.com\/a_\(b\)"/);
+ assert.doesNotMatch(fmt('[坏链](javascript:alert(1))'),/<a /);
+ assert.doesNotMatch(fmt('[带凭据](https://user:pass@example.com)'),/<a /);
+ // 代码块和行内代码：内容转义，内部不再解析加粗。
+ const fenced=fmt('```js\nconst a=1;\n<script>alert(1)</script>\n```');
+ assert.match(fenced,/<pre class="answer-code"><code>const a=1;\n&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/code><\/pre>/);
+ assert.doesNotMatch(fenced,/<script>/);
+ assert.equal(fmt('`**not bold**`'),'<code class="answer-inline-code">**not bold**</code>');
+ // 有序/无序列表、引用、分隔线。
+ assert.match(fmt('1. 第一\n2. 第二'),/<ol class="answer-list answer-list-ordered"><li>第一<\/li><li>第二<\/li><\/ol>/);
+ assert.match(fmt('- 第一\n- 第二'),/<ul class="answer-list"><li>第一<\/li><li>第二<\/li><\/ul>/);
+ assert.equal(fmt('> 引用'),'<blockquote class="answer-quote">引用</blockquote>');
+ assert.equal(fmt('---'),'<hr class="answer-hr">');
+ assert.equal(fmt('*斜体*'),'<em>斜体</em>');
+ // 简单表格；没有分隔行的普通竖线文本不误判。
+ const table=fmt('| A | B |\n| --- | --- |\n| 1 | 2 |');
+ assert.match(table,/<table><thead><tr><th>A<\/th><th>B<\/th><\/tr><\/thead><tbody><tr><td>1<\/td><td>2<\/td><\/tr><\/tbody><\/table>/);
+ assert.doesNotMatch(fmt('| A | B |\n普通文本'),/<table>/);
+ // 裸 URL 末尾的中英文标点不进入链接。
+ const punctuation=fmt('看这里(https://example.com)。');
+ assert.match(punctuation,/<a href="https:\/\/example\.com\/"[^>]*>https:\/\/example\.com<\/a>\)。/);
+ assert.match(fmt('（https://example.com）'),/<a href="https:\/\/example\.com\/"[^>]*>https:\/\/example\.com<\/a>）/);
+ assert.match(css,/\.bubble\.rich \.answer-code\{/);
+ assert.match(css,/\.bubble\.rich \.answer-table table\{/);
 });
 
 test('affairs chat keeps the reading position unless sending or already near the bottom',()=>{
@@ -1137,6 +1182,24 @@ test('affairs chat picks the route scope conversation and reuses its id',async()
  `,ctx);
  assert.equal(lifeSent.conversationId,'life1');
  assert.equal(lifeSent.agentId,'life');
+});
+
+test('chat metadata does not clear the visible conversation messages',()=>{
+ const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){}}},querySelectorAll(){return []},querySelector(){return null}};
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location:{hash:'#chat/affairs',origin:'http://127.0.0.1:4173'},history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8'),ctx);
+ const result=vm.runInContext(`
+  currentProfile='student';account=null;
+  const c={id:'c1',agentId:'affairs',scope:'',title:'旧会话',messageCount:4};
+  conversations=[c];activeConversationId='c1';loadedConversationId='c1';
+  conversationMessages=[{role:'user',text:'第一问'},{role:'assistant',text:'第一答',mode:'ai_general',sources:[]}];
+  state={version:2,agents:[],docs:[],audit:[],chats:{},conversations:[c],account:null};
+  applyResult({profile:'student',account:null,state:{version:2,agents:[],docs:[],audit:[],chats:{},conversations:[{...c,messageCount:4}],account:null},message:{role:'assistant',text:'第二答'},conversationId:'c1',conversation:{...c,messageCount:4}});
+  ({count:conversationMessages.length,active:activeConversationId,loaded:loadedConversationId});
+ `,ctx);
+ assert.equal(result.count,2);
+ assert.equal(result.active,'c1');
+ assert.equal(result.loaded,'c1');
 });
 
 function shanghaiParts(ms){ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms)).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
@@ -1402,4 +1465,95 @@ globalThis.__admin=admin();
  assert.doesNotMatch(ctx.__board,/\/data\/board-images\//);
  assert.doesNotMatch(ctx.__mine,/\/data\/board-images\//);
  assert.doesNotMatch(ctx.__admin,/\/etc\/passwd|config\.local/);
+});
+
+test('affairs history sidebar groups conversations and marks the active one',()=>{
+ const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){},scrollTop:0}},querySelectorAll(){return []}};
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location:{hash:'#chat/affairs',origin:'http://127.0.0.1:4173'},history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8')+`
+function cityDiscovery(){return ''}
+currentProfile='student';account=null;
+const now=Date.now();
+state={version:2,agents:[{id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''}],docs:[],audit:[],chats:{},conversations:[],account:null};
+ai={ready:true,verified:true,provider:'doubao',enabled:true,hasKey:true,model:'ep-demo',usedToday:0,configIssue:'',search:{enabled:true,ready:true,mode:'web_first',identities:['student']}};
+conversations=[
+ {id:'c1',agentId:'affairs',scope:'',title:'今天的对话',updatedAt:new Date(now).toISOString()},
+ {id:'c2',agentId:'affairs',scope:'',title:'七天内的对话',updatedAt:new Date(now-2*86400000).toISOString()},
+ {id:'c3',agentId:'affairs',scope:'',title:'更早的对话',updatedAt:new Date(now-30*86400000).toISOString()},
+ {id:'life1',agentId:'life',scope:'',title:'生活对话',updatedAt:new Date(now).toISOString()}
+];
+activeConversationId='c2';loadedConversationId='c2';
+conversationMessages=[{role:'user',text:'旧问题'},{role:'assistant',text:'旧回答',mode:'ai_general',sources:[]}];
+globalThis.__history=chat();
+conversations=[];activeConversationId=null;conversationMessages=[];loadedConversationId='';
+globalThis.__emptyHistory=chat();
+`,ctx);
+ const html=ctx.__history;
+ assert.match(html,/aria-label="对话历史"/);
+ assert.match(html,/data-action="conversation-new"/);
+ assert.match(html,/新对话/);
+ assert.match(html,/class="chat-history-group"><p>今天<\/p>/);
+ assert.match(html,/class="chat-history-group"><p>最近 7 天<\/p>/);
+ assert.match(html,/class="chat-history-group"><p>更早<\/p>/);
+ assert.match(html,/今天的对话/);
+ assert.match(html,/七天内的对话/);
+ assert.match(html,/更早的对话/);
+ assert.doesNotMatch(html,/生活对话/);
+ assert.ok(html.indexOf('今天的对话')<html.indexOf('七天内的对话'));
+ assert.ok(html.indexOf('七天内的对话')<html.indexOf('更早的对话'));
+ assert.match(html,/class="chat-history-item active"><button type="button" class="chat-history-open" data-action="conversation-open" data-id="c2" aria-current="true">/);
+ assert.match(html,/data-action="conversation-delete" data-id="c2" aria-label="删除对话：七天内的对话"/);
+ assert.match(html,/data-scope="c2"/);
+ assert.match(html,/旧问题/);
+ assert.match(html,/旧回答/);
+ const empty=ctx.__emptyHistory;
+ assert.match(empty,/还没有对话记录/);
+ assert.doesNotMatch(empty,/chat-history-group/);
+ assert.match(empty,/class="chat-welcome"/);
+ const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
+ assert.match(css,/\.chat-v2\.has-history\{display:grid;grid-template-columns:260px minmax\(0,1fr\)/);
+ assert.match(css,/@media\(max-width:1080px\)\{[\s\S]*?\.chat-v2 \.chat-history\{position:fixed/);
+ assert.match(css,/\.chat-v2 \.chat-history-delete\{[^}]*opacity:0/);
+});
+
+test('affairs history opens, starts and deletes conversations',async()=>{
+ const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){},scrollTop:0}},querySelectorAll(){return []},querySelector(){return null}};
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location:{hash:'#chat/affairs',origin:'http://127.0.0.1:4173'},history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8'),ctx);
+ const result=await vm.runInContext(`
+ (async()=>{
+  function cityDiscovery(){return ''}
+  currentProfile='student';account=null;location.hash='#chat/affairs';busy=false;
+  state={version:2,agents:[{id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''}],docs:[],audit:[],chats:{},conversations:[],account:null};
+  const now=new Date().toISOString();
+  conversations=[{id:'c1',agentId:'affairs',scope:'',title:'第一段',updatedAt:now},{id:'c2',agentId:'affairs',scope:'',title:'第二段',updatedAt:now}];
+  activeConversationId='c1';loadedConversationId='c1';conversationMessages=[{role:'user',text:'一'}];
+  render=()=>{};toast=()=>{};updateBusy=()=>{};closeModal=()=>{globalThis.__closed=true};
+  modal=(title,body)=>{globalThis.__modal={title,body}};
+  globalThis.__calls=[];
+  api=async(path,payload)=>{
+   globalThis.__calls.push({path,payload});
+   if(path.startsWith('chat/conversation'))return {conversation:{id:'c2',title:'第二段',scope:'',messages:[{role:'user',text:'旧问题'},{role:'assistant',text:'旧回答',mode:'ai_general',sources:[]}]}};
+   if(path==='chat/delete')return {deleted:payload.conversationId,conversations:[{id:'c2',agentId:'affairs',scope:'',title:'第二段',updatedAt:now}]};
+   return {};
+  };
+  await openConversation('c2');
+  const opened={active:activeConversationId,loaded:loadedConversationId,count:conversationMessages.length};
+  startNewConversation();
+  const fresh={active:activeConversationId,historyOpen,newIntent:newChatIntent,count:conversations.length};
+  conversationDeleteModal('c1');
+  const modalBody=globalThis.__modal.body;
+  activeConversationId='c1';
+  await deleteConversation('c1');
+  return {opened,fresh,modalBody,after:activeConversationId,remaining:conversations.length,calls:globalThis.__calls};
+ })()
+`,ctx);
+ assert.equal(JSON.stringify(result.opened),JSON.stringify({active:'c2',loaded:'c2',count:2}));
+ assert.match(result.calls[0].path,/^chat\/conversation\?id=c2$/);
+ assert.equal(JSON.stringify(result.fresh),JSON.stringify({active:null,historyOpen:false,newIntent:true,count:2}));
+ assert.match(result.modalBody,/删除后不可恢复/);
+ assert.match(result.modalBody,/data-action="confirm-conversation-delete" data-id="c1"/);
+ assert.ok(result.calls.some(c=>c.path==='chat/delete'&&c.payload.conversationId==='c1'));
+ assert.equal(result.after,null);
+ assert.equal(result.remaining,1);
 });

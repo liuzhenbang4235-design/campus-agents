@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {search,searchStatus,redactPII,buildQuery,normalizeResults,normalizeSearchConfig,SearchError}=require('../lib/websearch.cjs');
+const {search,searchCampus,searchStatus,redactPII,buildQuery,buildSearchQueries,campusTopicIntent,adviceIntent,classifySource,rankResults,normalizeResults,normalizeSearchConfig,SearchError}=require('../lib/websearch.cjs');
 
 const bochaPayload=(rows)=>({
  code:200,
@@ -107,4 +107,79 @@ test('SearchError exposes a stable code for callers',()=>{
  const error=new SearchError('暂时不可用','SEARCH_HTTP');
  assert.equal(error.code,'SEARCH_HTTP');
  assert.equal(error.name,'SearchError');
+});
+
+test('campus source tiers put official site before wechat and other sites',()=>{
+ const cfg=normalizeSearchConfig(config({officialWechatAccounts:['南京邮电大学通达学院'],maxResults:5}));
+ const rows=[
+  {title:'普通新闻',sourceUrl:'https://news.example.com/a',domain:'news.example.com',siteName:'新闻'},
+  {title:'公众号文章',sourceUrl:'https://mp.weixin.qq.com/s/a',domain:'mp.weixin.qq.com',siteName:'微信公众平台'},
+  {title:'学生证补办通知',sourceUrl:'https://xgc.nytdc.edu.cn/a',domain:'xgc.nytdc.edu.cn',siteName:'学生工作处'},
+  {title:'南邮主页',sourceUrl:'https://www.njupt.edu.cn/a',domain:'www.njupt.edu.cn',siteName:'南京邮电大学'},
+  {title:'仿冒域名',sourceUrl:'https://nytdc.edu.cn.evil.com/a',domain:'nytdc.edu.cn.evil.com',siteName:'仿冒'}
+ ];
+ const ranked=rankResults(rows,cfg);
+ assert.deepEqual(ranked.map(item=>item.domain),['xgc.nytdc.edu.cn','www.njupt.edu.cn','mp.weixin.qq.com','news.example.com','nytdc.edu.cn.evil.com']);
+ assert.equal(ranked[0].sourceTier,'official');assert.equal(ranked[0].sourceLabel,'学校官网');
+ assert.equal(ranked[2].sourceTier,'wechat');assert.equal(ranked[2].sourceLabel,'微信公众号（未核验账号）');
+ assert.equal(ranked[4].sourceTier,'other');
+ const matched=rankResults([{title:'文章',sourceUrl:'https://mp.weixin.qq.com/s/b',domain:'mp.weixin.qq.com',siteName:'南京邮电大学通达学院'}],cfg)[0];
+ assert.equal(matched.sourceTier,'wechat');assert.equal(matched.sourceLabel,'学校官方微信公众号');assert.equal(matched.sourceAccount,'南京邮电大学通达学院');
+});
+
+test('campus queries target official site and wechat before the general query',()=>{
+ assert.equal(campusTopicIntent('南邮通达有哪些专业','affairs'),true);
+ assert.equal(campusTopicIntent('通达学院学生证怎么补办','affairs'),true);
+ assert.equal(campusTopicIntent('今天扬州天气怎么样','affairs'),false);
+ assert.equal(campusTopicIntent('学生证怎么补办','life'),false);
+ const plans=buildSearchQueries('学生证怎么补办',normalizeSearchConfig(config({campusQueryMode:'tiered'})),'affairs');
+ assert.equal(plans.length,3);
+ assert.match(plans[0].query,/^site:nytdc\.edu\.cn /);
+ assert.match(plans[1].query,/^site:mp\.weixin\.qq\.com /);
+ assert.match(plans[2].query,/^南京邮电大学通达学院 学生证怎么补办$/);
+ assert.equal(buildSearchQueries('学生证怎么补办',normalizeSearchConfig(config({campusQueryMode:'single'})),'affairs').length,1);
+ assert.equal(buildSearchQueries('今天扬州天气怎么样',normalizeSearchConfig(config({campusQueryMode:'tiered'})),'affairs').length,1);
+});
+
+test('campus search merges official, wechat and general results in tier order',async()=>{
+ const queries=[];
+ const fetchImpl=async(url,init)=>{
+  const query=JSON.parse(init.body).query;queries.push(query);
+  let rows;
+  if(query.startsWith('site:nytdc.edu.cn'))rows=[{name:'官网学生证通知',url:'https://xgc.nytdc.edu.cn/a',summary:'官网',site_name:'学生工作处'}];
+  else if(query.startsWith('site:mp.weixin.qq.com'))rows=[{name:'公众号补办说明',url:'https://mp.weixin.qq.com/s/a',summary:'公众号',site_name:'微信公众平台'}];
+  else rows=[{name:'其他网站说明',url:'https://example.com/a',summary:'其他',site_name:'example.com'}];
+  return new Response(JSON.stringify(bochaPayload(rows)),{status:200});
+ };
+ const result=await searchCampus(config({campusQueryMode:'tiered'}),'学生证怎么补办',{fetchImpl,agentId:'affairs'});
+ assert.equal(queries.length,3);
+ assert.deepEqual(result.results.map(item=>item.domain),['xgc.nytdc.edu.cn','mp.weixin.qq.com','example.com']);
+ assert.deepEqual(result.results.map(item=>item.sourceTier),['official','wechat','other']);
+});
+
+test('single campus mode expands candidates and still ranks official first',async()=>{
+ const queries=[];
+ const fetchImpl=async(url,init)=>{
+  queries.push(JSON.parse(init.body).query);
+  return new Response(JSON.stringify(bochaPayload([
+   {name:'普通新闻',url:'https://example.com/a',summary:'其他',site_name:'example.com'},
+   {name:'公众号文章',url:'https://mp.weixin.qq.com/s/a',summary:'公众号',site_name:'微信公众平台'},
+   {name:'官网通知',url:'https://www.nytdc.edu.cn/a',summary:'官网',site_name:'官网'}
+  ])),{status:200});
+ };
+ const result=await searchCampus(config({campusQueryMode:'single',maxResults:2,candidateResults:5}),'学生证怎么补办',{fetchImpl,agentId:'affairs'});
+ assert.equal(queries.length,1);
+ assert.equal(result.results.length,2);
+ assert.deepEqual(result.results.map(item=>item.domain),['www.nytdc.edu.cn','mp.weixin.qq.com']);
+});
+
+test('advice intent covers leave and communication questions without taking over school facts',()=>{
+ for(const question of ['怎么和辅导员请假','请假条怎么写','怎么跟导师沟通论文进度','销假流程是什么']){
+  assert.equal(adviceIntent(question,'affairs'),true,question);
+ }
+ for(const question of ['请假超过3天谁审批','学生证怎么补办','今天扬州天气怎么样','请假需要什么材料']){
+  assert.equal(adviceIntent(question,'affairs'),false,question);
+ }
+ assert.equal(adviceIntent('怎么和辅导员请假','life'),false);
+ assert.equal(adviceIntent('学号20210001 怎么和辅导员请假','affairs'),true);
 });

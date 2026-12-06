@@ -161,7 +161,7 @@ test('life helper without a model shows human place lists instead of JSON',async
  assert.match(r.message.text,/• /);
  assert.match(r.message.text,/营业与能否进入请再确认/);
  assert.ok(r.message.sources.some(s=>s.sourceType==='map'));
- assert.ok(r.message.sources.filter(s=>s.sourceType==='map'&&s.sourceUrl).every(s=>r.message.text.includes(s.sourceUrl)));
+ assert.ok(r.message.sources.filter(s=>s.sourceType==='map'&&s.sourceUrl).every(s=>!r.message.text.includes(s.sourceUrl)));
  assert.doesNotMatch(r.message.text,/"名称"/);
  assert.doesNotMatch(r.message.text,/直线距离米/);
  assert.doesNotMatch(r.message.text,/JSON/);

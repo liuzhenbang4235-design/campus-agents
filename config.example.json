@@ -19,6 +19,11 @@
     "identities": ["admin", "team", "student"],
     "timeoutMs": 8000,
     "maxResults": 4,
-    "officialDomains": ["nytdc.edu.cn", "njupt.edu.cn"]
+    "candidateResults": 8,
+    "officialDomains": ["nytdc.edu.cn", "njupt.edu.cn"],
+    "officialWechatAccounts": ["南京邮电大学通达学院", "南邮通达学院", "南京邮电大学"],
+    "wechatDomains": ["mp.weixin.qq.com", "weixin.qq.com"],
+    "campusPriority": true,
+    "campusQueryMode": "tiered"
   }
 }
