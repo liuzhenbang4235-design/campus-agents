@@ -46,6 +46,7 @@ function loadApp(hash='#gallery'){
    if(String(url).endsWith('/api/auth/login')||String(url).endsWith('/api/auth/register')){
     return {ok:true,json:async()=>({account:{studentId:'u'+body.username,username:String(body.username||'').toLowerCase(),displayName:body.displayName||'同学1000'}})};
    }
+   if(String(url).endsWith('/api/auth/logout'))return {ok:true,json:async()=>({account:null})};
    return {ok:false,json:async()=>({error:'未模拟'})};
   }
  };
@@ -155,6 +156,9 @@ test('login returns to the internal page that asked, and drops an external next'
  assert.equal(snap.account.displayName,'同学1000');
  assert.match(snap.app,/同学1000/);
  assert.match(snap.app,/data-action="auth-logout"/);
+ assert.match(snap.app,/class="sidebar-general"/);
+ assert.match(snap.app,/aria-label="通用"[\s\S]*data-action="auth-logout"/);
+ assert.doesNotMatch(vm.runInContext('identityBar()',login.context),/auth-logout/);
  assert.match(snap.app,/class="shell menu-open"/);
  assert.match(snap.app,/class="sidebar is-open"/);
  assert.match(snap.app,/aria-expanded="true"/);
@@ -220,11 +224,15 @@ test('internal navigation keeps the dashboard open while entry and login close i
 
 test('docked dashboard reserves width instead of covering the content',()=>{
  const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
- assert.match(css,/\.shell\{[^}]*--nav-w:clamp\(232px,18vw,264px\)/);
+ assert.match(css,/\.shell\{[^}]*--nav-w:clamp\(224px,17vw,252px\)/);
  assert.match(css,/\.menu-square\{[^}]*width:42px;height:42px/);
  assert.match(css,/\.menu-square \.icon\{width:20px;height:20px/);
- assert.match(css,/\.shell>\.sidebar\{[^}]*padding:16px 18px 20px 68px/);
+ assert.match(css,/\.shell>\.sidebar\{[^}]*padding:16px 16px 20px/);
  assert.match(css,/\.shell>\.sidebar \.nav-link\{[^}]*padding:9px 11px/);
+ assert.match(css,/\.shell\.menu-open \.menu-square\{display:none\}/);
+ assert.match(css,/\.shell>\.sidebar \.sidebar-collapse\{[^}]*width:30px;height:30px/);
+ assert.match(appSource,/class="sidebar-collapse" data-action="menu" aria-label="收起侧边栏"/);
+ assert.match(appSource,/menu-square" data-action="menu"[\s\S]*?icon\('panelExpand'\)/);
  assert.match(css,/\.shell\.menu-open>\.main\{margin-left:var\(--nav-w\)\}/);
  assert.match(css,/\.shell>\.main\{[^}]*transition:margin-left \.34s/);
  assert.match(css,/@media\(min-width:1280px\)/);
@@ -250,4 +258,84 @@ test('opening a chat request while logged out goes to login and can return',asyn
  assert.equal(snap.hash,'#login');
  assert.equal(snap.next,'#chat/affairs');
  assert.equal(snap.toast,'请先登录，再和对方开聊。');
+});
+
+test('top-right avatar opens profile editing for signed-in accounts',async()=>{
+ const {context,listeners}=loadApp('#gallery');
+ const guest=vm.runInContext('identityBar()',context);
+ assert.match(guest,/class="identity student-identity"/);
+ assert.match(guest,/class="avatar avatar-button" data-action="open-profile" aria-label="登录"/);
+ assert.doesNotMatch(guest,/avatar-img/);
+ await listeners.click[0]({target:actionTarget('open-profile')});
+ assert.equal(context.__snap().hash,'#login');
+ vm.runInContext('account={studentId:"u1",displayName:"小林",role:"user",avatar:"/api/board/images/11111111-1111-4111-8111-111111111111.png"}',context);
+ const signed=vm.runInContext('identityBar()',context);
+ assert.match(signed,/class="identity has-account student-identity"/);
+ assert.match(signed,/class="avatar-img" src="\/api\/board\/images\/11111111-1111-4111-8111-111111111111.png"/);
+ assert.match(signed,/aria-label="修改昵称和头像"/);
+ await listeners.click[0]({target:actionTarget('open-profile')});
+ const snap=context.__snap();
+ assert.equal(snap.modalOpen,true);
+ assert.match(snap.modal,/id="profile-form"/);
+ assert.match(snap.modal,/id="profile-avatar-preview"[\s\S]*avatar-img/);
+ assert.match(snap.modal,/name="displayName" required maxlength="20" value="小林"/);
+ assert.match(snap.modal,/type="file" accept="image\/\*"/);
+ const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
+ assert.match(css,/\.avatar-button\{[^}]*cursor:pointer/);
+ assert.match(css,/\.avatar-img\{[^}]*object-fit:cover/);
+ assert.match(css,/@media\(max-width:460px\)\{\.identity:not\(\.has-account\) \.avatar\{display:none\}\}/);
+});
+
+test('the general group sits at the sidebar bottom for everyone, but only signed-in accounts can log out',()=>{
+ const {context}=loadApp('#gallery');
+ const guest=vm.runInContext('shell("")',context);
+ assert.match(guest,/class="sidebar-general"/);
+ assert.match(guest,/data-action="theme-panel"/);
+ assert.doesNotMatch(guest,/data-action="auth-logout"/);
+ assert.doesNotMatch(guest,/重置演示数据/);
+ assert.match(guest,/data-action="auth-open">登录</);
+ vm.runInContext('account={studentId:"u1",displayName:"小林",role:"user"}',context);
+ const signed=vm.runInContext('shell("")',context);
+ assert.match(signed,/class="sidebar-general"/);
+ assert.match(signed,/sidebar-general[\s\S]*data-action="auth-logout"/);
+ assert.match(signed,/退出登录/);
+ assert.doesNotMatch(vm.runInContext('identityBar()',context),/auth-logout/);
+ vm.runInContext('currentProfile="admin"',context);
+ const admin=vm.runInContext('shell("")',context);
+ assert.match(admin,/class="sidebar-general"/);
+ assert.doesNotMatch(admin,/重置演示数据/);
+ assert.match(appSource,/gear:'/);
+ assert.match(appSource,/logout:'/);
+ const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
+ assert.match(css,/\.shell>\.sidebar \.sidebar-general\{[^}]*flex-shrink:0/);
+ assert.match(css,/\.shell>\.sidebar \.sidebar-general \.nav-link\{[^}]*border:0/);
+});
+
+test('logging out confirms first and then returns to the login page',async()=>{
+ const {context,listeners}=loadApp('#board');
+ vm.runInContext('account={studentId:"u1",displayName:"小林",role:"user"}',context);
+ vm.runInContext('render()',context);
+ await listeners.click[0]({target:actionTarget('auth-logout')});
+ let snap=context.__snap();
+ assert.equal(snap.modalOpen,true);
+ assert.match(snap.modal,/退出登录/);
+ assert.match(snap.modal,/确认退出/);
+ assert.equal(snap.account.displayName,'小林');
+ assert.equal(snap.hash,'#board');
+ await listeners.click[0]({target:actionTarget('close')});
+ snap=context.__snap();
+ assert.equal(snap.modalOpen,false);
+ assert.equal(snap.account.displayName,'小林');
+ assert.equal(snap.hash,'#board');
+ await listeners.click[0]({target:actionTarget('auth-logout')});
+ await listeners.click[0]({target:actionTarget('confirm-logout')});
+ assert.equal(context.__snap().hash,'#login');
+ assert.equal(context.__snap().toast,'已退出学号账号');
+ vm.runInContext('render()',context);
+ snap=context.__snap();
+ assert.equal(snap.account,null);
+ assert.equal(snap.modalOpen,false);
+ assert.match(snap.app,/class="shell shell-plain"/);
+ assert.match(snap.app,/欢迎回来/);
+ assert.doesNotMatch(snap.app,/sidebar-general/);
 });

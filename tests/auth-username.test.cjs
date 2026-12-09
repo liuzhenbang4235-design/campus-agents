@@ -91,7 +91,7 @@ test('checked and unchecked persistence, logout revocation, and legacy school-nu
  assert.equal(body.account,null);
  const renamed=await request('auth/login',{username:'lin',password:'secret12',remember:false});
  assert.equal(renamed.status,200);
- const nick=await request('auth/nickname',{displayName:'小陈'});
+ const nick=await request('auth/profile',{displayName:'小陈'});
  assert.equal(nick.status,200);
  assert.equal(nick.account.displayName,'小陈');
  assert.equal(nick.account.username,'lin');

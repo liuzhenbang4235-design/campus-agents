@@ -54,7 +54,7 @@ test('rewriteQuestion sends history as data and normalizes the rewritten questio
   let sent;
   const result = await rewriteQuestion(
     { provider: 'doubao', model: 'ep-test-only', apiKey: 'test-key-not-real' },
-    { name: '通达AI' },
+    { name: '校园办事助手' },
     '那周末呢？',
     [{ role: 'user', text: '图书馆几点开门？' }, { role: 'assistant', text: '工作日 8:00—22:00。' }],
     async (url, init) => { sent = { url, body: JSON.parse(init.body) }; return rewriteResponse(' 图书馆周末 [1] 几点开门？ '); }
@@ -75,7 +75,7 @@ test('rewriteQuestion sends history as data and normalizes the rewritten questio
 test('rewriteQuestion treats an unchanged question as no rewrite and rejects bad output', async () => {
   const unchanged = await rewriteQuestion(
     { provider: 'deepseek', model: 'test', apiKey: 'test-key-not-real' },
-    { name: '通达AI' },
+    { name: '校园办事助手' },
     '那周末呢？',
     [{ role: 'user', text: '图书馆几点开门？' }],
     async () => rewriteResponse('那周末呢？')
@@ -84,7 +84,7 @@ test('rewriteQuestion treats an unchanged question as no rewrite and rejects bad
   await assert.rejects(
     () => rewriteQuestion(
       { provider: 'deepseek', model: 'test', apiKey: 'test-key-not-real' },
-      { name: '通达AI' },
+      { name: '校园办事助手' },
       '那周末呢？',
       [],
       async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'not json' } }] }), { status: 200 })
@@ -94,7 +94,7 @@ test('rewriteQuestion treats an unchanged question as no rewrite and rejects bad
   await assert.rejects(
     () => rewriteQuestion(
       { provider: 'deepseek', model: 'test', apiKey: 'test-key-not-real' },
-      { name: '通达AI' },
+      { name: '校园办事助手' },
       '那周末呢？',
       [],
       async () => new Response('secret upstream test-key-not-real', { status: 401 })

@@ -59,7 +59,7 @@ test('normal user cannot use admin APIs; disable and password reset invalidate o
  let r=await alice.request('auth/login',{username:'alice',password:'alicepass'});
  assert.equal(r.status,200);
  assert.equal(r.account.mustChangePwd,true);
- assert.equal((await alice.request('auth/nickname',{displayName:'改名'})).status,403);
+ assert.equal((await alice.request('auth/profile',{displayName:'改名'})).status,403);
  r=await alice.request('auth/change-password',{oldPassword:'alicepass',newPassword:'alicepass1'});
  assert.equal(r.status,200);
  assert.equal(r.account.mustChangePwd,false);

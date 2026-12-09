@@ -167,7 +167,7 @@ test('H7 a malformed first output is retried once before any fallback', async t 
   const calls = [];
   const { request } = await setup(t, recorder(calls, (_body, n) => n === 1 ? badResponse() : modelResponse('先看网页信息。[1]', [1])), weatherSearch);
   await enable(request);
-  const r = await request('chat', { agentId: 'affairs', question: '今天扬州天气怎么样', cloudConsent: true, webConsent: true });
+  const r = await request('chat', { agentId: 'affairs', question: '扬州今天有什么新闻', cloudConsent: true, webConsent: true });
   assert.equal(r.status, 200);
   assert.equal(r.message.mode, 'web');
   assert.doesNotMatch(r.message.text, /这是联网搜索到的内容/);
@@ -179,7 +179,7 @@ test('H8 the fallback list is used only when the retry fails as well', async t =
   const calls = [];
   const { request } = await setup(t, recorder(calls, () => badResponse()), weatherSearch);
   await enable(request);
-  const r = await request('chat', { agentId: 'affairs', question: '今天扬州天气怎么样', cloudConsent: true, webConsent: true });
+  const r = await request('chat', { agentId: 'affairs', question: '扬州今天有什么新闻', cloudConsent: true, webConsent: true });
   assert.equal(r.status, 200);
   assert.equal(r.message.mode, 'web_retrieval');
   assert.match(r.message.text, /^这是联网搜索到的内容：/);
@@ -247,7 +247,7 @@ test('H14 life and study assistants do not receive conversation history', async 
 });
 
 const oneSource = [{ citation: 1, docId: 'd', title: '资料', excerpt: '内容', sourceType: 'knowledge' }];
-const agent = { name: '通达AI', rules: '' }, config = { provider: 'doubao', model: 'test', apiKey: 'test' };
+const agent = { name: '校园办事助手', rules: '' }, config = { provider: 'doubao', model: 'test', apiKey: 'test' };
 
 test('H15 a response without an answer field is a format error, not a citation error', async () => {
   // 实测的异常返回：开头是空格，接着是正文中间部分，末尾只剩 citations。
