@@ -54,3 +54,11 @@ services:
         sync: false
       - key: CAMPUS_AI_DAILY_LIMIT
         sync: false
+      # Web search. DeepSeek search reuses CAMPUS_AI_API_KEY.
+      # Agents default to `affairs`; identities default to admin,team,student.
+      - key: CAMPUS_SEARCH_ENABLED
+        value: "true"
+      - key: CAMPUS_SEARCH_PROVIDER
+        value: "deepseek"
+      - key: CAMPUS_SEARCH_MODE
+        value: "web_first"
