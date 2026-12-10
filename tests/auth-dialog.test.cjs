@@ -130,6 +130,28 @@ test('the login page matches the approved account form and not the preview chrom
  assert.match(registered,/已有账号？/);
 });
 
+test('password peek keeps typed account and password and only toggles the field type',()=>{
+ const {context,listeners}=loadApp('#login');
+ vm.runInContext('render()',context);
+ const app=context.document.getElementById('app');
+ assert.match(app.innerHTML,/data-action="auth-peek" aria-pressed="false">显示</);
+ const appBefore=app.innerHTML;
+ const user=context.document.getElementById('auth-user'),pass=context.document.getElementById('auth-pass');
+ user.value='Lin';pass.value='secret12';
+ const btn={dataset:{action:'auth-peek'},textContent:'显示',attrs:{},closest(sel){return sel==='[data-action]'?this:null},setAttribute(k,v){this.attrs[k]=String(v)}};
+ listeners.click[0]({target:btn});
+ assert.equal(app.innerHTML,appBefore);
+ assert.equal(user.value,'Lin');
+ assert.equal(pass.value,'secret12');
+ assert.equal(pass.type,'text');
+ assert.equal(btn.textContent,'隐藏');
+ assert.equal(btn.attrs['aria-pressed'],'true');
+ listeners.click[0]({target:btn});
+ assert.equal(pass.type,'password');
+ assert.equal(btn.textContent,'显示');
+ assert.equal(btn.attrs['aria-pressed'],'false');
+});
+
 test('logged-out help points at login instead of embedding the account form',()=>{
  const {context}=loadApp('#help');
  const html=context.__loggedOutHelp();
