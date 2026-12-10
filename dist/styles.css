@@ -336,8 +336,8 @@ body:has(.shell-home){background:#07090f;overflow:hidden}
 .shell-plain .content{max-width:none;margin:0;padding:24px;min-height:100vh;min-height:100dvh;display:grid;place-items:center}
 .shell-plain .auth-page{width:min(440px,calc(100% - 32px));max-width:none;margin:0}
 
-/* 校园办事助手聊天页（#chat/affairs）：白底窄栏、底部输入框，参考豆包的留白式布局。
-   .shell-chat 让页面占满一屏并由对话区内部滚动；只加在校园办事助手聊天页上，其他页面不受影响。 */
+/* 通达AI聊天页（#chat/affairs）：白底窄栏、底部输入框，参考豆包的留白式布局。
+   .shell-chat 让页面占满一屏并由对话区内部滚动；只加在通达AI聊天页上，其他页面不受影响。 */
 .shell-chat{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;background:var(--fin-card)}
 .shell-chat>.main{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 .shell-chat>.main>.topbar{flex:none}

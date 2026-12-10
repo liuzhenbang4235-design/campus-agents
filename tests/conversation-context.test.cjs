@@ -247,7 +247,7 @@ test('H14 life and study assistants do not receive conversation history', async 
 });
 
 const oneSource = [{ citation: 1, docId: 'd', title: '资料', excerpt: '内容', sourceType: 'knowledge' }];
-const agent = { name: '校园办事助手', rules: '' }, config = { provider: 'doubao', model: 'test', apiKey: 'test' };
+const agent = { name: '通达AI', rules: '' }, config = { provider: 'doubao', model: 'test', apiKey: 'test' };
 
 test('H15 a response without an answer field is a format error, not a citation error', async () => {
   // 实测的异常返回：开头是空格，接着是正文中间部分，末尾只剩 citations。

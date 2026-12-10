@@ -92,13 +92,13 @@ test('retrieval bullets keep titles without exposing source URLs',async t=>{
 });
 test('greetings give local guidance without pretending the model was contacted',async t=>{
  const {request}=await setup(t,()=>{throw Error('must not call')});const r=await request('chat',{agentId:'affairs',question:'你好'});
- assert.equal(r.message.mode,'local');assert.match(r.message.text,/校园办事助手/);assert.equal(r.ai.usedToday,0);
+ assert.equal(r.message.mode,'local');assert.match(r.message.text,/通达AI/);assert.equal(r.ai.usedToday,0);
 });
 test('configured greetings call the cloud model and return its actual reply without invented citations',async t=>{
- let calls=0;const {request}=await setup(t,async()=>{calls++;return modelResponse('你好，我是校园办事助手，有什么可以帮你？',[])});
+ let calls=0;const {request}=await setup(t,async()=>{calls++;return modelResponse('你好，我是通达AI，有什么可以帮你？',[])});
  await enable(request);assert.equal((await request('chat',{agentId:'affairs',question:'你好'})).status,400);
  const r=await request('chat',{agentId:'affairs',question:'你好',cloudConsent:true});
- assert.equal(calls,1);assert.equal(r.message.mode,'ai_general');assert.equal(r.message.text,'你好，我是校园办事助手，有什么可以帮你？');assert.deepEqual(r.message.sources,[]);assert.equal(r.ai.verified,true);
+ assert.equal(calls,1);assert.equal(r.message.mode,'ai_general');assert.equal(r.message.text,'你好，我是通达AI，有什么可以帮你？');assert.deepEqual(r.message.sources,[]);assert.equal(r.ai.verified,true);
 });
 test('API key names cannot be saved as model IDs and never count as verified connections',async t=>{
  const {request}=await setup(t);await request('session',{profile:'admin'});
@@ -258,7 +258,7 @@ test('web_first mode searches even when local knowledge exists',async t=>{
 
 test('web_first greetings do not trigger a search',async t=>{
  let searchCalls=0;
- const {request}=await setup(t,async()=>modelResponse('你好，我是校园办事助手。',[]),{search:webSearchConfig,searchFetchImpl:async()=>{searchCalls++;throw new Error('must not search')}});
+ const {request}=await setup(t,async()=>modelResponse('你好，我是通达AI。',[]),{search:webSearchConfig,searchFetchImpl:async()=>{searchCalls++;throw new Error('must not search')}});
  await enable(request);
  const r=await request('chat',{agentId:'affairs',question:'你好',cloudConsent:true,webConsent:true});
  assert.equal(r.status,200);assert.equal(searchCalls,0);assert.equal(r.message.mode,'ai_general');

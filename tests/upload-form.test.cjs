@@ -33,7 +33,7 @@ globalThis.__campusUpload={
 const agents=[
  {id:'life',name:'校园生活助手',status:'published',team:'t1'},
  {id:'study',name:'学习助手',status:'published',team:'t2'},
- {id:'affairs',name:'校园办事助手',status:'published',team:'t1'}
+ {id:'affairs',name:'通达AI',status:'published',team:'t1'}
 ];
 const docs=[
  {id:'s1',title:'学生待审',owner:'student',status:'pending',agent:'life',date:'2026-10-01'},

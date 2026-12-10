@@ -395,7 +395,7 @@ function pageTitle(r){
 function profileSelect(){if(!demoIdentities)return '';return `<select id="profile" aria-label="切换演示身份">${Object.entries(profiles).map(([k,p])=>`<option value="${k}" ${currentProfile===k?'selected':''}>${p.label}</option>`).join('')}</select>`}
 function accountControls(){return account?`<span class="tag blue">${esc(account.displayName||'同学')}</span>`:`<button class="btn small" type="button" data-action="auth-open">登录</button>`}
 function navLinks(page,id,source){
- const items=[['board','board','互助通达',false],['help','help','求助通达',false],['mine','file','我的求助',false],['chat','chat','校园办事助手',false],['gallery','grid','助手团',true],['upload','upload','资料贡献',true]];
+ const items=[['board','board','互助通达',false],['help','help','求助通达',false],['mine','file','我的求助',false],['chat','chat','通达AI',false],['gallery','grid','助手团',true],['upload','upload','资料贡献',true]];
  if(!isStudent())items.push(['team','team','团队工作台',false]);
  if(isReviewerUI())items.push(['admin','shield','审核管理',false]);
  return items.map(([p,i,l,quiet])=>{
@@ -1016,7 +1016,7 @@ function chat(){
  '<div class="suggestions">'+suggestions.map(s=>'<button data-action="suggest" data-value="'+s+'">'+s+'</button>').join('')+'</div><div class="composer">'+(chatErrors[scopeKey]?'<div class="reason" role="alert">'+esc(chatErrors[scopeKey])+'（没有生成成功回答，可重试）</div>':'')+
  '<form id="chat-form"><textarea name="question" aria-label="输入问题" placeholder="'+askPlaceholder+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><button class="btn primary" type="submit">发送 '+icon('arrow')+'</button></form>'+(me().role==='admin'?'<p>Enter 发送，Shift + Enter 换行。</p>':'')+'</div></section></div>';
 }
-// 校园办事助手聊天页：白底窄栏、居中欢迎语、底部圆角输入框（参考豆包）。只用于 affairs，其他助手沿用旧模板。
+// 通达AI聊天页：白底窄栏、居中欢迎语、底部圆角输入框（参考豆包）。只用于 affairs，其他助手沿用旧模板。
 const chatV2On=r=>r.page==='chat'&&r.id==='affairs'&&state.agents.some(a=>a.id==='affairs'&&a.status==='published');
 function growChatInput(el){
  if(!el||!el.style)return;
@@ -1199,7 +1199,7 @@ function render(){
  if(r.page==='home'){ensurePosters().then(()=>{if(route().page!=='home')return;paintPoster();syncPosterAutoplay(false)}).catch(()=>{})}
  if(r.page==='chat'){
   const el=document.getElementById('messages');
-  // 校园办事助手：发新问题或原本就在底部时才贴底，翻看历史时不被拉回。
+  // 通达AI：发新问题或原本就在底部时才贴底，翻看历史时不被拉回。
   if(el){el.scrollTop=!prevScope||el.dataset?.scope!==prevScope||chatScrollEnd||prevNear?el.scrollHeight:prevTop;chatScrollEnd=false}
   const form=document.getElementById('chat-form');growChatInput(form&&form.querySelector?.('textarea'));
   if(r.id==='affairs'&&activeConversationId&&loadedConversationId!==activeConversationId)loadConversation(activeConversationId,true);
@@ -1253,7 +1253,7 @@ async function sendChat(question){
  busy=true;delete chatErrors[draftKey];delete chatDrafts[draftKey];pendingChat={aid,scope:source,question:q,conversationId,streamText:''};chatScrollEnd=true;render();
  try{
   const payload={agentId:aid,question:q,cloudConsent:true,webConsent:true,...(source?{scope:source}:{}),...(conversationId?{conversationId}:{}),...(aid==='life'&&placesUi.useForAnswer&&placesUi.result?.contextToken?{placesContext:placesUi.result.contextToken}:{})};
-  // 校园办事助手 走 SSE 逐字输出；其他助手保持一次性返回。
+  // 通达AI 走 SSE 逐字输出；其他助手保持一次性返回。
   const data=aid==='affairs'
    ?await apiStream('chat/stream',payload,{
      onToken:token=>{if(pendingChat){pendingChat.streamText=(pendingChat.streamText||'')+token;scheduleStreamPaint()}},

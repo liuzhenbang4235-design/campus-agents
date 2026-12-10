@@ -250,7 +250,7 @@ test('student shell hides staff tools, consent checkbox and knowledge sidebar',(
 currentProfile='student';
 account=null;
 ai={ready:true,verified:true,provider:'doubao',enabled:true,hasKey:true,model:'ep-demo',dailyLimit:50,usedToday:0,configIssue:'',search:{enabled:true,ready:true,mode:'web_first',identities:['admin','team','student']}};
-state={version:2,agents:[{id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''}],docs:[{id:'d1',title:'学生证补办',status:'approved',agent:'affairs',owner:'student',source:'学生工作处',date:'2026-09-23',content:'c',chunkCount:1}],audit:[],chats:{'student:affairs':[{role:'assistant',text:'补办需要照片。\\nhttps://xgc.nytdc.edu.cn/guide',mode:'retrieval',sources:[{citation:1,title:'学生证补办',docId:'d1'},{citation:2,sourceType:'campus_board',listingId:'L1',title:'接摄影',display:'接摄影'},{citation:3,sourceType:'web',title:'扬州天气',sourceUrl:'https://www.example.com/weather',siteName:'example.com',retrievedAt:'2026-11-27T10:00:00.000Z'},{citation:4,sourceType:'map',title:'第一食堂',sourceUrl:'https://www.openstreetmap.org/way/361850972'}]}],'admin:affairs':[{role:'assistant',text:'补办需要照片。',mode:'retrieval',sources:[{citation:1,title:'学生证补办',docId:'d1'}]},{role:'assistant',text:'今天扬州晴。',mode:'web',sources:[{citation:2,sourceType:'web',title:'扬州天气',sourceUrl:'https://www.example.com/weather',siteName:'example.com',retrievedAt:'2026-11-27T10:00:00.000Z'}]},{role:'assistant',text:'本地地图快照里能找到第一食堂。',mode:'map',sources:[{citation:1,sourceType:'map',title:'第一食堂',sourceUrl:'https://www.openstreetmap.org/way/361850972'}]}]}};
+state={version:2,agents:[{id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''}],docs:[{id:'d1',title:'学生证补办',status:'approved',agent:'affairs',owner:'student',source:'学生工作处',date:'2026-09-23',content:'c',chunkCount:1}],audit:[],chats:{'student:affairs':[{role:'assistant',text:'补办需要照片。\\nhttps://xgc.nytdc.edu.cn/guide',mode:'retrieval',sources:[{citation:1,title:'学生证补办',docId:'d1'},{citation:2,sourceType:'campus_board',listingId:'L1',title:'接摄影',display:'接摄影'},{citation:3,sourceType:'web',title:'扬州天气',sourceUrl:'https://www.example.com/weather',siteName:'example.com',retrievedAt:'2026-11-27T10:00:00.000Z'},{citation:4,sourceType:'map',title:'第一食堂',sourceUrl:'https://www.openstreetmap.org/way/361850972'}]}],'admin:affairs':[{role:'assistant',text:'补办需要照片。',mode:'retrieval',sources:[{citation:1,title:'学生证补办',docId:'d1'}]},{role:'assistant',text:'今天扬州晴。',mode:'web',sources:[{citation:2,sourceType:'web',title:'扬州天气',sourceUrl:'https://www.example.com/weather',siteName:'example.com',retrievedAt:'2026-11-27T10:00:00.000Z'}]},{role:'assistant',text:'本地地图快照里能找到第一食堂。',mode:'map',sources:[{citation:1,sourceType:'map',title:'第一食堂',sourceUrl:'https://www.openstreetmap.org/way/361850972'}]}]}};
 location.hash='';
 globalThis.__page=route().page;
 globalThis.__home=shell(boardPage());
@@ -309,7 +309,7 @@ globalThis.__myPage=myRequestsPage();
  assert.match(home,/aria-label="主导航"/);
  assert.match(home,/href="#board"/);
  assert.match(home,/href="#chat\/affairs"/);
- assert.match(home,/校园办事助手<\/a>/);
+ assert.match(home,/通达AI<\/a>/);
  assert.match(home,/href="#gallery"/);
  assert.match(home,/href="#upload"/);
  assert.match(home,/class="menu-square"/);
@@ -317,7 +317,7 @@ globalThis.__myPage=myRequestsPage();
  assert.match(home,/aria-label="打开菜单"/);
  assert.match(home,/同学互助/);
  assert.match(home,/class="sidebar-note">南邮通达学院<\/p>/);
- assert.doesNotMatch(home,/问同学，或问校园办事助手。/);
+ assert.doesNotMatch(home,/问同学，或问通达AI。/);
  assert.match(home,/href="#home"/);
  assert.doesNotMatch(home,/sidebar is-open|menu-open/);
  assert.doesNotMatch(home,/团队工作台|审核管理|重置演示数据|本地资料问答|CAMPUS AGENTS|MUTUAL AID/);
@@ -436,7 +436,7 @@ test('one team member sees life, affairs and study without a second identity',()
 state={version:2,agents:[
  {id:'life',name:'校园生活助手',status:'published',team:'t1',category:'校园生活',description:'生活',rules:'只依据资料',icon:'home',color:'teal'},
  {id:'study',name:'校园学习助手',status:'published',team:'t2',category:'学习资料',description:'学习',rules:'引用经验',icon:'book',color:'orange'},
- {id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''},
+ {id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''},
  {id:'freshman',name:'新生入学助手',status:'pending',team:'t1',category:'校园生活',description:'新生',rules:'只根据指南',icon:'home',color:'teal'}
 ],docs:[{id:'d2',title:'课程复习建议',status:'approved',agent:'study',owner:'team',source:'校集团队',date:'2026-09-23',content:'c',chunkCount:1},{id:'d3',title:'学生证补办',status:'approved',agent:'affairs',owner:'student',source:'校集团队',date:'2026-09-23',content:'c',chunkCount:1}],audit:[],chats:{}};
 ai={ready:true,verified:true,provider:'doubao',enabled:true,hasKey:true,model:'ep-demo',dailyLimit:50,usedToday:1,configIssue:''};
@@ -461,7 +461,7 @@ globalThis.__studentSelect=profileSelect();
  assert.match(team,/校集团队 · 陈同学/);
  assert.match(team,/校集团队 <span>\/ 团队工作台/);
  assert.match(team,/打开校园生活助手/);
- assert.match(team,/打开校园办事助手/);
+ assert.match(team,/打开通达AI/);
  assert.match(team,/打开校园学习助手/);
  assert.match(team,/待处理草稿 1/);
  assert.match(team,/新生入学助手/);
@@ -475,10 +475,10 @@ globalThis.__studentSelect=profileSelect();
  assert.match(team,/生活、办事和学习<\/h2>/);
  assert.match(team,/同一支校集团队维护这三类助手/);
  assert.match(team,/生活 · 打开校园生活助手/);
- assert.match(team,/办事 · 打开校园办事助手/);
+ assert.match(team,/办事 · 打开通达AI/);
  assert.match(team,/学习 · 打开校园学习助手/);
  const lifeAt=team.indexOf('生活 · 打开校园生活助手');
- const affairsAt=team.indexOf('办事 · 打开校园办事助手');
+ const affairsAt=team.indexOf('办事 · 打开通达AI');
  const studyAt=team.indexOf('学习 · 打开校园学习助手');
  assert.ok(lifeAt>=0&&lifeAt<affairsAt&&affairsAt<studyAt);
  assert.match(team,/生活、办事和学习助手都可以提交。/);
@@ -513,7 +513,7 @@ function cityDiscovery(){globalThis.__cityCalls=(globalThis.__cityCalls||0)+1;re
 currentProfile='student';
 state={version:2,agents:[
  {id:'life',name:'校园生活助手',status:'published',team:'t1',category:'校园生活',description:'生活',rules:'只依据资料',icon:'home',color:'teal'},
- {id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''},
+ {id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''},
  {id:'study',name:'校园学习助手',status:'published',team:'t1',category:'学习资料',description:'学习',rules:'引用经验',icon:'book',color:'orange'}
 ],docs:[
  {id:'dl',title:'生活资料',status:'approved',agent:'life',owner:'student',source:'s',date:'2026-09-23',content:'c'},
@@ -583,20 +583,20 @@ globalThis.__ghostTitle=pageTitle(route());
  assert.doesNotMatch(affairs,/生活草稿/);
  assert.match(affairs,/办事错误/);
  assert.doesNotMatch(affairs,/生活错误/);
- assert.match(affairs,/<h2>校园办事助手<\/h2>/);
+ assert.match(affairs,/<h2>通达AI<\/h2>/);
  assert.doesNotMatch(affairs,/id="chat-agent"/);
  assert.match(study,/学习历史消息/);
  assert.doesNotMatch(study,/生活历史消息|办事历史消息/);
  assert.match(study,/课程复习怎么安排/);
  assert.doesNotMatch(study,/id="chat-agent"/);
  assert.equal(ctx.__lifeTitle,'校园生活助手');
- assert.equal(ctx.__affairsTitle,'校园办事助手');
+ assert.equal(ctx.__affairsTitle,'通达AI');
  assert.equal(ctx.__studyTitle,'校园学习助手');
  assert.equal(ctx.__ghostTitle,'校园助手');
  assert.match(ctx.__ghost,/助手暂不可用/);
  const breadcrumb=html=>{const m=html.match(/<div class="breadcrumb">([\s\S]*?)<\/div>/);return m?m[1]:''};
  assert.match(breadcrumb(ctx.__lifeShell),/校园生活助手/);
- assert.match(breadcrumb(ctx.__affairsShell),/校园办事助手/);
+ assert.match(breadcrumb(ctx.__affairsShell),/通达AI/);
  assert.match(ctx.__lifeShell,/class="nav-link active quiet" href="#gallery"/);
  assert.doesNotMatch(ctx.__lifeShell,/class="nav-link active" href="#chat\/affairs"/);
  assert.match(ctx.__affairsShell,/class="nav-link active" href="#chat\/affairs"/);
@@ -908,7 +908,7 @@ test('chat footer omits the daily cloud quota line for every agent and profile',
 function cityDiscovery(){return ''}
 state={version:2,agents:[
  {id:'life',name:'校园生活助手',status:'published',team:'t1',category:'校园生活',description:'生活',rules:'只依据资料',icon:'home',color:'teal'},
- {id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''},
+ {id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'只依据资料',icon:'brief',color:''},
  {id:'study',name:'校园学习助手',status:'published',team:'t1',category:'学习资料',description:'学习',rules:'引用经验',icon:'book',color:'orange'}
 ],docs:[],audit:[],chats:{}};
 ai={ready:true,verified:true,provider:'doubao',enabled:true,hasKey:true,model:'ep-demo',dailyLimit:80,usedToday:3,configIssue:''};
@@ -942,7 +942,7 @@ test('affairs chat uses the airy layout and renders markdown bold in answers',()
 function cityDiscovery(){return ''}
 currentProfile='student';
 state={version:2,agents:[
- {id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'补办证件、办事材料',rules:'只依据资料',icon:'brief',color:''},
+ {id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'补办证件、办事材料',rules:'只依据资料',icon:'brief',color:''},
  {id:'life',name:'校园生活助手',status:'published',team:'t1',category:'校园生活',description:'生活',rules:'只依据资料',icon:'home',color:'teal'}
 ],docs:[{id:'d1',title:'学生证补办',status:'approved',agent:'affairs',owner:'student',source:'学生工作处',date:'2026-09-23',content:'c',chunkCount:1}],audit:[],chats:{
  'student:affairs':[
@@ -981,7 +981,7 @@ globalThis.__displayAnswer=displayAnswer;
  assert.match(thread,/class="shell shell-chat"/);
  assert.match(thread,/class="content chat-content"/);
  assert.match(thread,/class="chat-layout solo chat-v2-layout"/);
- assert.match(thread,/<h2>校园办事助手<\/h2>/);
+ assert.match(thread,/<h2>通达AI<\/h2>/);
  assert.match(thread,/class="chat-status">联网搜索已开启/);
  assert.doesNotMatch(thread,/chat-back|返回找助手/);
  assert.match(thread,/id="messages" role="log" aria-label="对话记录" data-scope="student:affairs"/);
@@ -1102,7 +1102,7 @@ test('affairs chat keeps the reading position unless sending or already near the
 function cityDiscovery(){return ''}
 currentProfile='student';
 state={version:2,agents:[
- {id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''},
+ {id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''},
  {id:'life',name:'校园生活助手',status:'published',team:'t1',category:'校园生活',description:'生活',rules:'',icon:'home',color:'teal'}
 ],docs:[],audit:[],chats:{'student:affairs':[{role:'user',text:'问题'},{role:'assistant',text:'回答',mode:'ai_general',sources:[]}],'student:affairs:gallery':[{role:'user',text:'问题'}]}};
 ai={ready:true,verified:true,provider:'doubao',enabled:true,hasKey:true,model:'ep-demo',dailyLimit:50,usedToday:0,configIssue:''};
@@ -1577,7 +1577,7 @@ test('affairs history sidebar groups conversations and marks the active one',()=
 function cityDiscovery(){return ''}
 currentProfile='student';account=null;
 const now=Date.now();
-state={version:2,agents:[{id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''}],docs:[],audit:[],chats:{},conversations:[],account:null};
+state={version:2,agents:[{id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''}],docs:[],audit:[],chats:{},conversations:[],account:null};
 ai={ready:true,verified:true,provider:'doubao',enabled:true,hasKey:true,model:'ep-demo',usedToday:0,configIssue:'',search:{enabled:true,ready:true,mode:'web_first',identities:['student']}};
 conversations=[
  {id:'c1',agentId:'affairs',scope:'',title:'今天的对话',updatedAt:new Date(now).toISOString()},
@@ -1644,7 +1644,7 @@ test('affairs history opens, starts and deletes conversations',async()=>{
  (async()=>{
   function cityDiscovery(){return ''}
   currentProfile='student';account=null;location.hash='#chat/affairs';busy=false;
-  state={version:2,agents:[{id:'affairs',name:'校园办事助手',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''}],docs:[],audit:[],chats:{},conversations:[],account:null};
+  state={version:2,agents:[{id:'affairs',name:'通达AI',status:'published',team:'t1',category:'学校事务',description:'办事',rules:'',icon:'brief',color:''}],docs:[],audit:[],chats:{},conversations:[],account:null};
   const now=new Date().toISOString();
   conversations=[{id:'c1',agentId:'affairs',scope:'',title:'第一段',updatedAt:now},{id:'c2',agentId:'affairs',scope:'',title:'第二段',updatedAt:now}];
   activeConversationId='c1';loadedConversationId='c1';conversationMessages=[{role:'user',text:'一'}];
