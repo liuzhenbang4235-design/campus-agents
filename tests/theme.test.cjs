@@ -128,11 +128,16 @@ test('本地存储不可用时仍按浅色主题正常渲染',()=>{
 });
 
 test('首屏脚本在样式表之前按已保存主题设置 data-theme',()=>{
- const script=html.indexOf("localStorage.getItem('campus-theme')");
+ const themeInit=fs.readFileSync(path.join(__dirname,'../dist/theme-init.js'),'utf8');
+ const script=html.indexOf('src="theme-init.js"');
  const style=html.indexOf('href="styles.css"');
  assert.ok(script>=0,'index.html 缺少首屏主题脚本');
  assert.ok(script<style,'首屏主题脚本应在样式表之前');
- assert.match(html,/setAttribute\('data-theme','deepblue'\)/);
+ assert.doesNotMatch(html,/<script>try\{if\(localStorage/,'内联主题脚本会被 CSP 拦截，必须外置');
+ assert.match(themeInit,/localStorage\.getItem\('campus-theme'\)/);
+ assert.match(themeInit,/setAttribute\('data-theme','deepblue'\)/);
+ const backend=fs.readFileSync(path.join(__dirname,'../lib/backend.cjs'),'utf8');
+ assert.match(backend,/'\/theme-init\.js':'theme-init\.js'/,'后端静态白名单需放行 theme-init.js');
 });
 
 test('深蓝主题块覆盖全部颜色令牌并声明深色控件方案',()=>{

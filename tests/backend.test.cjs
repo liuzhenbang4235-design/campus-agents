@@ -92,7 +92,7 @@ test('retrieval bullets keep titles without exposing source URLs',async t=>{
 });
 test('greetings give local guidance without pretending the model was contacted',async t=>{
  const {request}=await setup(t,()=>{throw Error('must not call')});const r=await request('chat',{agentId:'affairs',question:'你好'});
- assert.equal(r.message.mode,'local');assert.match(r.message.text,/通达AI/);assert.equal(r.ai.usedToday,0);
+ assert.equal(r.message.mode,'local');assert.match(r.message.text,/校园办事助手/);assert.equal(r.ai.usedToday,0);
 });
 test('configured greetings call the cloud model and return its actual reply without invented citations',async t=>{
  let calls=0;const {request}=await setup(t,async()=>{calls++;return modelResponse('你好，我是通达AI，有什么可以帮你？',[])});
@@ -1276,4 +1276,48 @@ test('student uploads stay private to the account that submitted them',async t=>
  assert.equal((await request('b','action',{action:'editDoc',id:doc.id,title:'乙试图修改',source:'s',content:'c'})).status,403);
  const edited=await request('a','action',{action:'editDoc',id:doc.id,title:'甲补充后的资料',source:'本人整理',content:'补充来源后的内容。'});
  assert.equal(edited.status,200);assert.equal(edited.state.docs.find(d=>d.id===doc.id).status,'pending');
+});
+test('knowledge-only assistants never search or call weather even when configured',async t=>{
+ let searchCalls=0,weatherCalls=0,modelCalls=0;
+ const {request}=await setup(t,async()=>{modelCalls++;return modelResponse('图书馆开放时间见资料。[1]',[1])},{search:{...webSearchConfig,agents:['affairs','life','study'],identities:['admin','team','student']},searchFetchImpl:async()=>{searchCalls++;throw new Error('search must not be called')},weatherFetchImpl:async()=>{weatherCalls++;throw new Error('weather must not be called')}});
+ await enable(request);
+ const life=await request('chat',{agentId:'life',question:'图书馆几点开放？',cloudConsent:true,webConsent:true});
+ assert.equal(life.status,200);assert.equal(life.message.mode,'ai');assert.equal(life.message.sources[0].docId,'d1');
+ assert.equal(searchCalls,0);assert.equal(weatherCalls,0);assert.equal(modelCalls,1);
+ const gallery=await request('chat',{agentId:'affairs',question:'今天扬州天气怎么样？',scope:'gallery',cloudConsent:true,webConsent:true});
+ assert.equal(gallery.status,200);assert.equal(gallery.message.mode,'no_evidence');assert.deepEqual(gallery.message.sources,[]);
+ assert.match(gallery.message.text,/本地知识库暂时没有找到/);
+ assert.equal(searchCalls,0);assert.equal(weatherCalls,0);assert.equal(modelCalls,1);
+});
+test('knowledge-only assistants answer from local material and require citations',async t=>{
+ let payload;
+ const {request}=await setup(t,async(_url,init)=>{payload=JSON.parse(init.body);return modelResponse('开放时间以资料为准。[1]',[1])});
+ await enable(request);
+ const r=await request('chat',{agentId:'life',question:'图书馆几点开放？',cloudConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'ai');assert.equal(r.message.sources[0].docId,'d1');
+ assert.match(payload.messages[0].content,/本地知识库模式/);
+ assert.match(payload.messages[0].content,/只能使用本轮 sources 中的已审核资料回答/);
+ assert.match(payload.messages[1].content,/图书馆/);
+ await assert.rejects(
+  ()=>generate({provider:'doubao',model:'test',apiKey:'test-key-not-real'},seed.agents.find(a=>a.id==='life'),'图书馆几点开放？',[{citation:1,title:'图书馆借阅指南',excerpt:'开放时间 08:00—22:00。'}],async()=>modelResponse('这是一段没有引用的回答。',[]),'',{requireCitations:true}),
+  /没有引用本轮资料|无效引用/
+ );
+});
+test('knowledge-only assistants refuse unrelated questions without calling the model',async t=>{
+ let modelCalls=0;
+ const {request}=await setup(t,async()=>{modelCalls++;throw new Error('model must not be called')});
+ await enable(request);
+ const r=await request('chat',{agentId:'study',question:'宇宙黑洞',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'no_evidence');assert.deepEqual(r.message.sources,[]);
+ assert.match(r.message.text,/本地知识库暂时没有找到/);assert.equal(modelCalls,0);
+});
+test('knowledge-only model output without citations retries and falls back to local excerpts',async t=>{
+ let calls=0;
+ const {request}=await setup(t,async()=>{calls++;return modelResponse('图书馆开放时间在资料里有写。',[])});
+ await enable(request);
+ const r=await request('chat',{agentId:'life',question:'图书馆几点开放？',cloudConsent:true});
+ assert.equal(r.status,200);assert.equal(calls,2);
+ assert.equal(r.message.mode,'format_fallback');
+ assert.equal(r.message.sources[0].docId,'d1');
+ assert.match(r.message.text,/资料里相关的内容先列在这里/);
 });

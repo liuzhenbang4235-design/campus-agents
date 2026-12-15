@@ -47,14 +47,13 @@ test('identity and configuration changes discard an in-flight result',async()=>{
  }
 });
 
-test('all displayed places can reach AI with explicit context and consent; keys do not',async t=>{
- let payload;const {request,client}=await setup(t,async()=>response(Array.from({length:10},(_,i)=>poi(i))),async(u,init)=>{payload=JSON.parse(init.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'第十个是测试地点9。[10]',citations:[10]})}}]}))});
+test('knowledge-only life ignores places context instead of sending map data to AI',async t=>{
+ let modelCalls=0;const {request}=await setup(t,async()=>response(Array.from({length:10},(_,i)=>poi(i))),async()=>{modelCalls++;throw new Error('model must not be called')});
  await enable(request);await request('config',{apiKey:'model-test-key-only',model:'ep-test',enabled:true,dailyLimit:50,consent:true});
  const result=await request('places/search',{keyword:'咖啡',scope:'city',consent:true});
- assert.equal((await request('chat',{agentId:'life',question:'比较一下',placesContext:result.contextToken})).status,400);
- const another=client();assert.equal((await another('chat',{agentId:'life',question:'比较一下',placesContext:result.contextToken,cloudConsent:true})).status,400);
- const r=await request('chat',{agentId:'life',question:'第十个叫什么',placesContext:result.contextToken,cloudConsent:true});assert.equal(r.status,200);assert.equal(r.message.sources[0].sourceType,'map');assert.equal(r.message.sources[0].citation,10);assert.match(r.message.sources[0].sourceUrl,/^https:\/\/uri\.amap\.com\//);
- const sent=JSON.parse(payload.messages[1].content);assert.equal(sent.sources.filter(s=>s.kind==='map').length,10);assert(!JSON.stringify(payload).includes('map-test-key-only'));assert(!JSON.stringify(payload).includes('model-test-key-only'));
+ const r=await request('chat',{agentId:'life',question:'比较一下',placesContext:result.contextToken,cloudConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'no_evidence');assert.deepEqual(r.message.sources,[]);
+ assert.equal(modelCalls,0);assert(!JSON.stringify(r).includes('map-test-key-only'));assert(!JSON.stringify(r).includes('model-test-key-only'));
 });
 
 test('map usage is unlimited and errors cannot leak upstream credentials',async t=>{
@@ -70,21 +69,22 @@ test('map failure does not fabricate or reuse a stale successful result',async()
  assert.deepEqual(await fetchPlaces({apiKey:'test-key'},{keyword:'咖啡'},async()=>response([])),[]);
 });
 
-test('campus chat automatically uses local places, preserves manual contexts and never calls a map provider',async t=>{
- let modelCalls=0,payload;
- const {request}=await setup(t,()=>{throw Error('automatic lookup must stay local')},async(u,init)=>{modelCalls++;payload=JSON.parse(init.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'根据本地快照查询附近地点。[1]',citations:[1]})}}]}))});
+test('knowledge-only life does not auto-query local places or call a map provider',async t=>{
+ let modelCalls=0,mapCalls=0;
+ const {request}=await setup(t,()=>{mapCalls++;throw Error('map must not be called')},()=>{modelCalls++;throw Error('model must not be called')});
  const old=await request('places/search',{provider:'local',keyword:'咖啡',scope:'city'});assert(old.contextToken);
  await request('session',{profile:'admin'});await request('config',{apiKey:'test-only',model:'ep-test',enabled:true,dailyLimit:50,consent:true});
- const manual=await request('places/search',{provider:'local',keyword:'咖啡',scope:'city'});
- assert.equal((await request('chat',{agentId:'life',question:'通达附近有什么吃的？'})).status,400);assert.equal(modelCalls,0);
- const r=await request('chat',{agentId:'life',question:'通达附近有什么吃的？',cloudConsent:true});assert.equal(r.status,200);assert.equal(r.message.sources[0].mapProvider,'local');
- const sent=JSON.parse(payload.messages[1].content);assert(sent.sources.some(s=>s.kind==='map'));assert.equal((await request('state')).ai.places.usedToday,0);
- assert.equal((await request('chat',{agentId:'life',question:'看看这些地点',placesContext:manual.contextToken,cloudConsent:true})).status,200);
+ const r=await request('chat',{agentId:'life',question:'通达附近有什么吃的？',cloudConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'no_evidence');assert.deepEqual(r.message.sources,[]);
+ assert.equal((await request('state')).ai.places.usedToday,0);
+ const manual=await request('chat',{agentId:'life',question:'看看这些地点',placesContext:old.contextToken,cloudConsent:true});
+ assert.equal(manual.status,200);assert.equal(manual.message.mode,'no_evidence');assert.deepEqual(manual.message.sources,[]);
+ assert.equal(mapCalls,0);assert.equal(modelCalls,0);
 });
 
-test('no matching local place reports a collection gap without calling the model or claiming none exist',async t=>{
+test('knowledge-only life reports the knowledge gap without claiming nearby places are absent',async t=>{
  const {request}=await setup(t,()=>{throw Error('no map request')},()=>{throw Error('no model request for empty result')});
- const r=await request('chat',{agentId:'life',question:'学校附近哪里看电影？'});assert.equal(r.status,200);assert.equal(r.message.mode,'no_evidence');assert.match(r.message.text,/不能据此判断附近没有/);assert.deepEqual(r.message.sources,[]);
+ const r=await request('chat',{agentId:'life',question:'学校附近哪里看电影？'});assert.equal(r.status,200);assert.equal(r.message.mode,'no_evidence');assert.match(r.message.text,/本地知识库暂时没有找到/);assert.deepEqual(r.message.sources,[]);
  const other=await request('chat',{agentId:'study',question:'通达附近有什么吃的？'});assert(!other.message.sources.some(s=>s.sourceType==='map'));
 });
 
@@ -153,20 +153,10 @@ test('place source excerpts are plain Chinese place lines, not JSON dumps',async
  assert.doesNotMatch(refs[0].excerpt,/"名称"/);
  assert.doesNotMatch(refs[0].excerpt,/直线距离米/);
 });
-test('life helper without a model shows human place lists instead of JSON',async t=>{
- const {request}=await setup(t,()=>{throw Error('automatic lookup must stay local')},()=>{throw Error('must not call model')});
+test('knowledge-only life without a model reports the knowledge gap instead of place lists',async t=>{
+ const {request}=await setup(t,()=>{throw Error('map must not be called')},()=>{throw Error('must not call model')});
  const r=await request('chat',{agentId:'life',question:'通达附近有什么吃的？'});
- assert.equal(r.status,200);assert.equal(r.message.mode,'retrieval');
- assert.match(r.message.text,/还没接上云端模型/);
- assert.match(r.message.text,/• /);
- assert.match(r.message.text,/营业与能否进入请再确认/);
- assert.ok(r.message.sources.some(s=>s.sourceType==='map'));
- assert.ok(r.message.sources.filter(s=>s.sourceType==='map'&&s.sourceUrl).every(s=>!r.message.text.includes(s.sourceUrl)));
- assert.doesNotMatch(r.message.text,/"名称"/);
- assert.doesNotMatch(r.message.text,/直线距离米/);
- assert.doesNotMatch(r.message.text,/JSON/);
- for(const s of r.message.sources.filter(s=>s.sourceType==='map')){
-  assert.doesNotMatch(s.excerpt,/^\s*\{/);
-  assert.match(s.excerpt,/ · /);
- }
+ assert.equal(r.status,200);assert.equal(r.message.mode,'no_evidence');
+ assert.match(r.message.text,/本地知识库暂时没有找到/);
+ assert.deepEqual(r.message.sources,[]);
 });

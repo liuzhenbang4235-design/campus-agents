@@ -78,7 +78,7 @@ test('chat retrieval hits active campus board listings as peer sources',async t=
  assert.equal((await request('board/create',{type:'二手教材',description:'出高数教材，高等数学教材转让，成色良好',contact:'微信 peer-only',...windowFields(7)})).status,200);
  await request('auth/logout',{});
  await request('auth/register',{studentId:'20230002',password:'secret12',displayName:'丁'});
- const chat=await request('chat',{agentId:'life',question:'有没有二手高数教材'});
+ const chat=await request('chat',{agentId:'affairs',question:'有没有二手高数教材'});
  assert.equal(chat.status,200);
  assert.equal(chat.message.mode,'retrieval');
  assert.ok(chat.message.sources.some(s=>s.sourceType==='campus_board'));
@@ -283,7 +283,7 @@ location.hash='#mine';
 globalThis.__mine=shell(myRequestsPage());
 globalThis.__myPage=myRequestsPage();
 `,ctx);
- assert.equal(ctx.__page,'board');
+ assert.equal(ctx.__page,'chat');
  const home=ctx.__home;
  assert.match(home,/互助通达/);
  assert.match(home,/助手团/);
@@ -310,6 +310,10 @@ globalThis.__myPage=myRequestsPage();
  assert.match(home,/href="#board"/);
  assert.match(home,/href="#chat\/affairs"/);
  assert.match(home,/通达AI<\/a>/);
+ // 通达AI 排在侧栏第一位，学生、团队与管理员共用同一导航顺序。
+ assert.match(home,/aria-label="主导航"><a class="nav-link[^"]*" href="#chat\/affairs"/);
+ assert.match(ctx.__team,/aria-label="主导航"><a class="nav-link[^"]*" href="#chat\/affairs"/);
+ assert.match(ctx.__admin,/aria-label="主导航"><a class="nav-link[^"]*" href="#chat\/affairs"/);
  assert.match(home,/href="#gallery"/);
  assert.match(home,/href="#upload"/);
  assert.match(home,/class="menu-square"/);
@@ -375,6 +379,9 @@ globalThis.__myPage=myRequestsPage();
  assert.match(board,/>正在生效</);
  assert.match(board,/href="#help"/);
  assert.match(board,/去「求助通达」发布一条/);
+ const boardEmpty=board.match(/<p class="board-quiet">([\s\S]*?)<\/p>/);
+ assert.ok(boardEmpty,'互助通达空状态应存在');
+ assert.doesNotMatch(boardEmpty[1],/<a\b/);
  assert.doesNotMatch(board,/class="panel board-register"|id="board-form"|id="board-inbox"/);
  assert.doesNotMatch(board,/class="panel board-ask"|id="board-ask-form"|>问别人</);
  assert.match(ctx.__help,/class="nav-link active" href="#help" aria-current="page"/);
@@ -426,6 +433,35 @@ globalThis.__myPage=myRequestsPage();
  assert.match(myPage,/data-context="mine"/);
  assert.doesNotMatch(myPage,/data-action="board-resolve"/);
  assert.match(ctx.__mine,/class="nav-link active" href="#mine" aria-current="page"/);
+});
+
+test('empty board and my-requests copy no longer links to the help page',()=>{
+ const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){},scrollTop:0}},querySelectorAll(){return []}};
+ const location={hash:'#mine',origin:'http://127.0.0.1:4173'};
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location,history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8')+`
+demoIdentities=false;
+currentProfile='student';
+account={studentId:'20261213',displayName:'同学'};
+state={version:2,agents:[],docs:[],audit:[],chats:{}};
+boardListings=[];
+boardMine=[];
+location.hash='#board';
+globalThis.__board=boardPage();
+location.hash='#mine';
+globalThis.__mine=myRequestsPage();
+`,ctx);
+ const boardEmpty=ctx.__board.match(/<p class="board-quiet">([\s\S]*?)<\/p>/);
+ assert.ok(boardEmpty,'互助通达空状态应存在');
+ assert.match(boardEmpty[1],/去「求助通达」发布一条/);
+ assert.doesNotMatch(boardEmpty[1],/<a\b/);
+ const mineEmpty=ctx.__mine.match(/<p class="board-quiet">([\s\S]*?)<\/p>/);
+ assert.ok(mineEmpty,'我的求助空状态应存在');
+ assert.match(mineEmpty[1],/去「求助通达」发布一条/);
+ assert.doesNotMatch(mineEmpty[1],/<a\b/);
+ // 页面标题右侧的「发布求助」按钮仍保留前往求助通达的入口
+ assert.match(ctx.__board,/class="btn primary" href="#help"/);
+ assert.match(ctx.__mine,/class="btn primary" href="#help"/);
 });
 
 test('one team member sees life, affairs and study without a second identity',()=>{
@@ -575,7 +611,7 @@ globalThis.__ghostTitle=pageTitle(route());
  assert.doesNotMatch(life,/id="chat-agent"/);
  assert.doesNotMatch(life,/CITY_BLOCK|通达周边吃喝玩乐|高德地图配置|想找什么|查询中心|附近范围|id="places-form"/);
  assert.doesNotMatch(life,/洗衣/);
- assert.match(life,/通达附近有什么吃的/);
+ assert.match(life,/图书馆几点开放/);
  assert.equal(ctx.__cityCalls,0);
  assert.match(affairs,/办事历史消息/);
  assert.doesNotMatch(affairs,/生活历史消息|学习历史消息/);
@@ -587,7 +623,7 @@ globalThis.__ghostTitle=pageTitle(route());
  assert.doesNotMatch(affairs,/id="chat-agent"/);
  assert.match(study,/学习历史消息/);
  assert.doesNotMatch(study,/生活历史消息|办事历史消息/);
- assert.match(study,/课程复习怎么安排/);
+ assert.match(study,/平均学分绩点怎么算/);
  assert.doesNotMatch(study,/id="chat-agent"/);
  assert.equal(ctx.__lifeTitle,'校园生活助手');
  assert.equal(ctx.__affairsTitle,'通达AI');
@@ -1007,12 +1043,12 @@ globalThis.__displayAnswer=displayAnswer;
  assert.match(empty,/<h1 class="chat-greeting">你好，有什么可以帮你？<\/h1><p class="chat-sub">补办证件、办事材料<\/p>/);
  assert.match(empty,/为你推荐/);
  assert.match(empty,/data-action="suggest" data-value="学生证补办"/);
- assert.match(empty,/data-action="suggest" data-value="今天扬州天气怎么样？"/);
+ assert.match(empty,/data-action="suggest" data-value="校园一卡通丢了怎么办？"/);
  assert.match(empty,/class="btn text small chat-back" href="#gallery"/);
  assert.doesNotMatch(empty,/id="messages"|chat-followups/);
  // 等待回答：用户气泡 + 联网检索提示。
  assert.match(ctx.__pending,/class="message user"><div class="bubble">今天扬州天气怎么样？<\/div>/);
- assert.match(ctx.__pending,/typing-dots[^<]*(?:<i><\/i>){3}<\/span>正在联网检索…/);
+ assert.match(ctx.__pending,/typing-dots[^<]*(?:<i><\/i>){3}<\/span>正在查本地资料…/);
  assert.doesNotMatch(ctx.__pending,/chat-welcome/);
  // 回答失败：欢迎页 + 错误提示 + 问题回填输入框。
  assert.match(ctx.__error,/chat-welcome/);
@@ -1022,9 +1058,11 @@ globalThis.__displayAnswer=displayAnswer;
  assert.match(ctx.__admin,/份已审核资料/);
  assert.doesNotMatch(ctx.__admin,/class="banner"|豆包已接上|直接提问就行/);
  assert.match(ctx.__admin,/Enter 发送，Shift \+ Enter 换行/);
- // 其他助手不受影响。
- assert.match(ctx.__lifeShell,/class="chat-box"/);
- assert.doesNotMatch(ctx.__lifeShell,/chat-v2|shell-chat|chat-content/);
+ // 其他助手同样使用通达AI式聊天页。
+ assert.match(ctx.__lifeShell,/class="shell shell-chat"/);
+ assert.match(ctx.__lifeShell,/class="chat-layout solo chat-v2-layout"/);
+ assert.match(ctx.__lifeShell,/class="chat-status local">本地知识库/);
+ assert.match(ctx.__lifeShell,/class="btn text small chat-back" href="#gallery"/);
  const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
  assert.match(css,/\.shell-chat\{[^}]*height:100dvh/);
  assert.match(css,/\.chat-v2 \.message\.user \.bubble\{[^}]*background:var\(--fin-soft\)/);
@@ -1192,14 +1230,14 @@ test('affairs chat picks the route scope conversation and reuses its id',async()
   (async()=>{
    location.hash='#chat/life';busy=false;ai={configIssue:''};placesUi={useForAnswer:false};activeConversationId=null;
    ensureActiveConversation();render=()=>{};applyResult=()=>{};
-   api=async(path,payload)=>{globalThis.__sent=payload;globalThis.__path=path;return {state:{version:2,agents:[],docs:[],audit:[],chats:{},conversations},message:{role:'assistant',text:'ok'},conversationId:'life1'}};
+   apiStream=async(path,payload)=>{globalThis.__sent=payload;globalThis.__path=path;return {state:{version:2,agents:[],docs:[],audit:[],chats:{},conversations},message:{role:'assistant',text:'ok'},conversationId:'life1'}};
    await sendChat('生活问题');
    return {payload:globalThis.__sent,path:globalThis.__path};
   })()
  `,ctx);
  assert.equal(lifeSent.payload.conversationId,'life1');
  assert.equal(lifeSent.payload.agentId,'life');
- assert.equal(lifeSent.path,'chat');
+ assert.equal(lifeSent.path,'chat/stream');
 });
 
 test('apiStream joins SSE tokens and resolves the done payload',async()=>{
@@ -1621,8 +1659,8 @@ globalThis.__emptyHistory=chat();
  const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
  assert.match(css,/\.chat-v2\.has-history\{--chat-history-w:clamp\(224px,17vw,252px\);position:relative;display:flex;flex-direction:row;min-height:0\}/);
  assert.match(css,/\.chat-v2\.has-history \.chat-main\{margin-left:var\(--chat-history-w\);transition:margin-left \.34s cubic-bezier\(\.22,\.61,\.36,1\)\}/);
- assert.match(css,/\.chat-v2 \.chat-history-collapse\{[^}]*width:28px;height:28px/);
- assert.match(css,/\.chat-v2 \.chat-history-expand\{[^}]*display:none[^}]*width:32px;height:32px/);
+ assert.match(css,/\.chat-v2 \.chat-history-collapse\{[^}]*width:36px;height:36px/);
+ assert.match(css,/\.chat-v2 \.chat-history-expand\{[^}]*display:none[^}]*width:36px;height:36px/);
  assert.match(css,/@media\(min-width:1081px\)\{[\s\S]*?\.chat-v2 \.chat-history\{position:absolute[^}]*width:var\(--chat-history-w\)[^}]*transform:translateX\(0\)/);
  assert.match(css,/\.chat-v2\.has-history\.history-collapsed \.chat-main\{margin-left:0\}/);
  assert.match(css,/\.chat-v2\.has-history\.history-collapsed \.chat-history\{transform:translateX\(-100%\);visibility:hidden/);

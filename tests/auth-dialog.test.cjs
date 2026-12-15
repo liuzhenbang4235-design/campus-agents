@@ -194,7 +194,7 @@ test('login returns to the internal page that asked, and drops an external next'
  const again=direct.context.__snap();
  assert.equal(direct.calls[0].body.remember,false);
  assert.equal(direct.calls[0].body.displayName,'小林');
- assert.equal(again.hash,'#board');
+ assert.equal(again.hash,'#chat');
  assert.equal(again.toast,'注册成功，已登录');
 });
 
@@ -252,7 +252,7 @@ test('docked dashboard reserves width instead of covering the content',()=>{
  assert.match(css,/\.shell>\.sidebar\{[^}]*padding:16px 16px 20px/);
  assert.match(css,/\.shell>\.sidebar \.nav-link\{[^}]*padding:9px 11px/);
  assert.match(css,/\.shell\.menu-open \.menu-square\{display:none\}/);
- assert.match(css,/\.shell>\.sidebar \.sidebar-collapse\{[^}]*width:30px;height:30px/);
+ assert.match(css,/\.shell>\.sidebar \.sidebar-collapse\{[^}]*width:36px;height:36px/);
  assert.match(appSource,/class="sidebar-collapse" data-action="menu" aria-label="收起侧边栏"/);
  assert.match(appSource,/menu-square" data-action="menu"[\s\S]*?icon\('panelExpand'\)/);
  assert.match(css,/\.shell\.menu-open>\.main\{margin-left:var\(--nav-w\)\}/);

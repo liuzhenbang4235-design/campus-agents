@@ -86,7 +86,7 @@ function loadApp({hash='#home',manifest}={}){
  photo.classList.contains=name=>name==='poster-photo'||frame.classList.contains(name);
  const veil=node('poster-veil place-bottom align-center');
  const hit=node('poster-hit',{tag:'button',dataset:{action:'enter-platform'}});
- const prompt=node('entry-prompt',{text:'请点击任意键进入平台'});
+ const prompt=node('entry-prompt',{text:'轻触屏幕进入平台'});
  frame.appendChild(photo);frame.appendChild(veil);frame.appendChild(hit);frame.appendChild(prompt);
  stage.appendChild(frame);
  shell.appendChild(stage);
@@ -157,14 +157,22 @@ test('an empty visit opens the poster entry splash and sections stay routable',(
  assert.match(appSource,/if\(!location\.hash\|\|location\.hash==='#'\)history\.replaceState\(null,'','#home'\)/);
  assert.doesNotMatch(appSource,/history\.replaceState\(null,'','#'\+homePage\(\)\)/);
  const {context}=loadApp({hash:''});
- assert.equal(context.__state().page,'board');
+ assert.equal(context.__state().page,'chat');
  context.location.hash='#home';
  assert.equal(context.__state().page,'home');
  const home=context.__state().home;
- assert.match(home,/请点击任意键进入平台/);
+ assert.match(home,/轻触屏幕进入平台/);
  assert.match(home,/data-action="enter-platform"/);
  assert.match(context.__at(1),/02\.jpg/);
  assert.doesNotMatch(context.__at(0),/你的难题不必独自面对|poster-title|poster-line/);
+});
+
+test('students land on the 通达AI chat while staff keep the assistant gallery',()=>{
+ const {context}=loadApp({hash:''});
+ assert.equal(context.__state().page,'chat');
+ assert.equal(vm.runInContext('route().id',context),'affairs');
+ vm.runInContext("currentProfile='team'",context);
+ assert.equal(context.__state().page,'gallery');
 });
 
 test('entry splash is a full-bleed frame with only the enter prompt and no dashboard chrome',()=>{
@@ -172,7 +180,7 @@ test('entry splash is a full-bleed frame with only the enter prompt and no dashb
  assert.equal(context.__state().page,'home');
  const home=context.__state().home;
  assert.match(home,/class="poster-stage entry-stage"/);
- assert.match(home,/请点击任意键进入平台/);
+ assert.match(home,/轻触屏幕进入平台/);
  assert.match(home,/data-action="enter-platform"/);
  assert.doesNotMatch(home,/menu-square|site-menu|sidebar|nav-link|topbar|home-menu|poster-arrow|poster-dot|poster-count|poster-copy|poster-title|poster-line|poster-credit/);
  assert.match(home,/src="\/homepage-posters\/01\.jpg"/);
@@ -193,6 +201,19 @@ test('entry splash is a full-bleed frame with only the enter prompt and no dashb
  assert.doesNotMatch(pageHtml,/user-scalable|maximum-scale/);
  assert.match(appSource,/const POSTER_AUTOPLAY_MS=5000/);
  assert.doesNotMatch(appSource,/home-menu|posterClickOpensMenu|poster-go/);
+});
+
+test('entry prompt branches by pointer type and keeps a self-contained scrim',()=>{
+ const {context}=loadApp({hash:'#home'});
+ context.window.matchMedia=()=>({matches:false});
+ assert.match(vm.runInContext('entrySplash()',context),/点击任意处，或按任意键进入平台/);
+ context.window.matchMedia=()=>({matches:true});
+ assert.match(vm.runInContext('entrySplash()',context),/轻触屏幕进入平台/);
+ const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
+ const rule=css.match(/\.entry-prompt\{[\s\S]*?\}/);
+ assert.ok(rule,'找不到 .entry-prompt 规则');
+ assert.match(rule[0],/background:rgba\(8,12,18,\.42\)/);
+ assert.match(rule[0],/border-radius:var\(--fin-radius-pill\)/);
 });
 
 test('clicking or pressing a key on the entry splash goes to login',()=>{
@@ -314,7 +335,7 @@ test('a manifest may list six posters and the entry carousel still loops',async(
  assert.equal(vm.runInContext('posterSlot(5,1,6)',loaded.context),0);
  const html=loaded.context.__at(5);
  assert.match(html,/06\.jpg/);
- assert.match(html,/请点击任意键进入平台/);
+ assert.match(html,/轻触屏幕进入平台/);
  assert.doesNotMatch(html,/06 \/ 06|poster-dot/);
 });
 

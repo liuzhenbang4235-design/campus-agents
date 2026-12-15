@@ -232,7 +232,7 @@ test('H13 history is not sent without cloud consent', async t => {
   assert.equal(calls.length, 1);
 });
 
-test('H14 life and study assistants do not receive conversation history', async t => {
+test('H14 life and study assistants also receive bounded conversation history', async t => {
   for (const [agentId, question] of [['life', '图书馆开放时间'], ['study', '怎么复习']]) {
     const calls = [];
     const { request } = await setup(t, recorder(calls, ok));
@@ -240,9 +240,10 @@ test('H14 life and study assistants do not receive conversation history', async 
     const first = await request('chat', { agentId, question, cloudConsent: true });
     const second = await request('chat', { agentId, question, conversationId: first.conversationId, cloudConsent: true });
     assert.equal(second.status, 200);
-    assert.equal(calls.length, 2);
-    assert.equal('history' in userOf(calls[1]), false);
-    assert.doesNotMatch(calls[1].messages[0].content, /user 字段里有 history/);
+    const answers = calls.filter(call => !isRewrite(call));
+    assert.equal(answers.length, 2);
+    assert.ok(Array.isArray(userOf(answers[1]).history) && userOf(answers[1]).history.length > 0);
+    assert.match(answers[1].messages[0].content, /user 字段里有 history/);
   }
 });
 

@@ -218,8 +218,17 @@ function setHistoryCollapsed(collapsed){
  if(section){if(historyCollapsed)section.classList.add('history-collapsed');else section.classList.remove('history-collapsed')}
  if(historyCollapsed)setHistoryOpen(false);
 }
-function storedActiveConversation(){try{return typeof sessionStorage==='undefined'?'':sessionStorage.getItem('chat:affairs:active:'+identityKey())||''}catch{return ''}}
-function storeActiveConversation(id){try{if(typeof sessionStorage==='undefined')return;const key='chat:affairs:active:'+identityKey();if(id)sessionStorage.setItem(key,id);else sessionStorage.removeItem(key)}catch{}}
+const CHAT_V2_AGENTS=new Set(['life','study','affairs']);
+const chatV2Agent=id=>CHAT_V2_AGENTS.has(id);
+function activeConversationStorageKey(agentId,scope){return 'chat:'+agentId+':'+(scope||'')+':active:'+identityKey()}
+function storedActiveConversation(agentId,scope){
+ const aid=agentId||route().id,sc=scope===undefined?(route().source||''):scope;
+ try{return typeof sessionStorage==='undefined'?'':sessionStorage.getItem(activeConversationStorageKey(aid,sc))||''}catch{return ''}
+}
+function storeActiveConversation(id,agentId,scope){
+ const aid=agentId||route().id,sc=scope===undefined?(route().source||''):scope;
+ try{if(typeof sessionStorage==='undefined')return;const key=activeConversationStorageKey(aid,sc);if(id)sessionStorage.setItem(key,id);else sessionStorage.removeItem(key)}catch{}
+}
 function conversationGroupIndex(iso){
  const t=Date.parse(iso||'');if(!Number.isFinite(t))return 2;
  const now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
@@ -237,18 +246,25 @@ function formatConversationTime(iso){
 }
 // 有会话元数据时按会话隔离草稿；旧数据/旧响应没有 conversations 时沿用按入口的草稿键。
 function chatDraftKey(scopeKey){
- if(route().id!=='affairs')return scopeKey;
+ const r=route();
+ if(!chatV2Agent(r.id))return scopeKey;
  if(activeConversationId)return activeConversationId;
- return conversations.length?'new:'+scopeKey:scopeKey;
+ const scope=r.source==='gallery'?'gallery':'',fresh='new:'+scopeKey;
+ const hasFresh=Object.prototype.hasOwnProperty.call(chatDrafts,fresh)||Object.prototype.hasOwnProperty.call(chatErrors,fresh);
+ return hasFresh||conversations.some(c=>c.agentId===r.id&&(c.scope||'')===scope)?fresh:scopeKey;
 }
-function conversationScopeToken(scopeKey){return activeConversationId||(conversations.length?'new':currentProfile+':'+scopeKey)}
+function conversationScopeToken(scopeKey){
+ if(activeConversationId)return activeConversationId;
+ const r=route(),scope=r.source==='gallery'?'gallery':'';
+ return conversations.some(c=>c.agentId===r.id&&(c.scope||'')===scope)?'new':currentProfile+':'+scopeKey;
+}
 const docOwnerKey=()=>state.docOwner||currentProfile;
 function resetUserScopedState(){
  clearStreamPaint();conversations=[];activeConversationId=null;chatDrafts={};chatErrors={};pendingChat=null;chatScrollEnd=false;
  conversationMessages=[];conversationLoading=false;conversationLoadingId='';conversationLoadFailedId='';historyOpen=false;newChatIntent=false;pinnedConversation=false;loadedConversationId='';conversationSeq++;
  boardInbox=[];boardMine=[];boardNeedsRefresh=true;dmListingId=null;
  if(typeof resetPlaces==='function')resetPlaces();
- try{sessionStorage.removeItem('chat:affairs:active:'+identityKey())}catch{}
+ try{for(const aid of CHAT_V2_AGENTS)for(const sc of ['','gallery'])sessionStorage.removeItem(activeConversationStorageKey(aid,sc))}catch{}
  if(document.getElementById('modal')?.open)closeModal();
 }
 // 当前路由入口（侧栏/助手团）对应的最新会话；避免把 A 助手/入口的 conversationId 带到 B。
@@ -256,18 +272,18 @@ function ensureActiveConversation(){
  const r=route();if(r.page!=='chat')return;
  if(newChatIntent)return;
  const scope=r.source==='gallery'?'gallery':'';
- const active=activeConversationId?conversations.find(c=>c.id===activeConversationId&&c.agentId===r.id):null;
- if(active&&(r.id!=='affairs'||pinnedConversation||(active.scope||'')===scope))return;
- if(r.id!=='affairs'){
+ const active=activeConversationId?conversations.find(c=>c.id===activeConversationId&&c.agentId===r.id&&(chatV2Agent(r.id)?(c.scope||'')===scope:true)):null;
+ if(active&&(r.id!=='affairs'||chatV2Agent(r.id)&&pinnedConversation||(active.scope||'')===scope))return;
+ if(!chatV2Agent(r.id)){
   const list=conversations.filter(c=>c.agentId===r.id&&(c.scope||'')===scope);
   activeConversationId=list[0]?.id||null;
   return;
  }
- const saved=storedActiveConversation(),savedConv=saved?conversations.find(c=>c.id===saved&&c.agentId==='affairs'&&(c.scope||'')===scope):null;
+ const saved=storedActiveConversation(r.id,scope),savedConv=saved?conversations.find(c=>c.id===saved&&c.agentId===r.id&&(c.scope||'')===scope):null;
  if(savedConv){activeConversationId=saved;return}
- const list=conversations.filter(c=>c.agentId==='affairs'&&(c.scope||'')===scope);
+ const list=conversations.filter(c=>c.agentId===r.id&&(c.scope||'')===scope);
  activeConversationId=list[0]?.id||null;
- if(activeConversationId)storeActiveConversation(activeConversationId);else storeActiveConversation('');
+ if(activeConversationId)storeActiveConversation(activeConversationId,r.id,scope);else storeActiveConversation('',r.id,scope);
 }
 async function api(path,body){
  const response=await fetch('/api/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json','X-Campus-Client':'1'}:{},body:body?JSON.stringify(body):undefined});
@@ -352,11 +368,13 @@ function applyResult(data){
  if(data.conversation&&Array.isArray(data.conversation.messages)){
   conversationMessages=data.conversation.messages;
   activeConversationId=data.conversation.id;loadedConversationId=data.conversation.id;conversationLoading=false;conversationLoadingId='';conversationLoadFailedId='';
-  if(route().id==='affairs')storeActiveConversation(activeConversationId);
+  const convAgent=data.conversation.agentId||route().id,convScope=data.conversation.scope!==undefined?data.conversation.scope:(route().source||'');
+  if(chatV2Agent(convAgent))storeActiveConversation(activeConversationId,convAgent,convScope);
  }
  if(data.conversationId){
   activeConversationId=data.conversationId;
-  if(route().id==='affairs')storeActiveConversation(activeConversationId);
+  const convAgent=data.conversation?.agentId||route().id,convScope=data.conversation?.scope!==undefined?data.conversation.scope:(route().source||'');
+  if(chatV2Agent(convAgent))storeActiveConversation(activeConversationId,convAgent,convScope);
  }
  ensureActiveConversation();
  if('inbox' in data)boardInbox=Array.isArray(data.inbox)?data.inbox:[];
@@ -376,7 +394,7 @@ const accountRole=()=>account&&['super_admin','reviewer','user'].includes(accoun
 const isSuperAdminUI=()=>me().role==='admin'||accountRole()==='super_admin';
 const isReviewerUI=()=>isSuperAdminUI()||accountRole()==='reviewer';
 const isStudent=()=>me().role==='student'&&!isReviewerUI();
-const homePage=()=>isStudent()?'board':'gallery';
+const homePage=()=>isStudent()?'chat':'gallery';
 const teamProfile={name:'校集团队',lens:'校园助手',blurb:'生活、办事和学习都在这个工作台。打开已上线助手，或从「贡献资料」提交。',home:'校集团队一个入口，负责生活、办事和学习。',heroEye:'校集团队',heroTitle:'生活、办事和学习，在同一工作台',heroBody:'已上线的助手可以直接打开。草稿集中在这里提交审核。',emptyAgents:'还没有助手。创建一个，覆盖校园生活、办事或学习。',emptyDocs:'暂时没有关联资料。贡献一份，审核通过后会出现在助手里。',emptySearch:'没有找到相关助手。草稿在团队工作台，也可以换个分类。',guideEye:'一个入口',guideTitle:'生活、办事和学习',guide:'同一支校集团队维护这三类助手。下面可以直接打开、处理草稿，或贡献资料。',uploadSub:'交给生活、办事和学习助手。管理员审核通过后，同学才能问到。',uploadPh:'例如：学生证补办材料，或课程复习方法（示例）',contribute:'贡献资料',contributeHint:'生活、办事和学习助手都可以提交。',prompts:[{id:'life',q:'图书馆几点开放？'},{id:'affairs',q:'校园一卡通丢了怎么办？'},{id:'study',q:'课程复习怎么安排？'}]};
 const ours=a=>a&&(a.team==='t1'||a.team==='t2');
 const teamPack=()=>me().role==='team'?teamProfile:null;
@@ -395,7 +413,7 @@ function pageTitle(r){
 function profileSelect(){if(!demoIdentities)return '';return `<select id="profile" aria-label="切换演示身份">${Object.entries(profiles).map(([k,p])=>`<option value="${k}" ${currentProfile===k?'selected':''}>${p.label}</option>`).join('')}</select>`}
 function accountControls(){return account?`<span class="tag blue">${esc(account.displayName||'同学')}</span>`:`<button class="btn small" type="button" data-action="auth-open">登录</button>`}
 function navLinks(page,id,source){
- const items=[['board','board','互助通达',false],['help','help','求助通达',false],['mine','file','我的求助',false],['chat','chat','通达AI',false],['gallery','grid','助手团',true],['upload','upload','资料贡献',true]];
+ const items=[['chat','chat','通达AI',false],['board','board','互助通达',false],['help','help','求助通达',false],['mine','file','我的求助',false],['gallery','grid','助手团',true],['upload','upload','资料贡献',true]];
  if(!isStudent())items.push(['team','team','团队工作台',false]);
  if(isReviewerUI())items.push(['admin','shield','审核管理',false]);
  return items.map(([p,i,l,quiet])=>{
@@ -632,10 +650,15 @@ function shiftPoster(delta){
  },220);
  syncPosterAutoplay(true);
 }
+function coarsePointer(){
+ try{return !!(window.matchMedia&&window.matchMedia('(hover: none) and (pointer: coarse)').matches)}catch{return false}
+}
 function entrySplash(){
  const list=activePosters();
  const item=list[posterIndex]||list[0];
- return `<section class="poster-stage entry-stage" aria-roledescription="轮播" aria-label="平台入口"><div class="poster-frame tone-${item.tone} focus-${item.focus}" id="poster-frame"><img class="poster-photo" alt="" draggable="false" ${item.image?`src="${esc(item.image)}"`:''}><div class="poster-veil place-bottom align-center" aria-hidden="true"></div><button type="button" class="poster-hit" data-action="enter-platform" aria-label="进入平台"></button><p class="entry-prompt">请点击任意键进入平台</p></div></section>`;
+ // 触屏没有「任意键」这一概念，提示只提轻触；其余设备同时提示点击与键盘。
+ const prompt=coarsePointer()?'轻触屏幕进入平台':'点击任意处，或按任意键进入平台';
+ return `<section class="poster-stage entry-stage" aria-roledescription="轮播" aria-label="平台入口"><div class="poster-frame tone-${item.tone} focus-${item.focus}" id="poster-frame"><img class="poster-photo" alt="" draggable="false" ${item.image?`src="${esc(item.image)}"`:''}><div class="poster-veil place-bottom align-center" aria-hidden="true"></div><button type="button" class="poster-hit" data-action="enter-platform" aria-label="进入平台"></button><p class="entry-prompt">${prompt}</p></div></section>`;
 }
 function shell(content){
  const r=route();
@@ -891,7 +914,7 @@ function myRequestsPage(){
  const logged=!!account;
  const mine=Array.isArray(boardMine)?boardMine:[];
  if(!logged)return '<div class="board-page my-page">'+heading('','我的求助','登录后查看你发布过的求助和解决情况。')+'<section class="panel"><p class="board-quiet">还没有登录。登录后才能查看自己的求助。</p><p><button class="btn primary" type="button" data-action="auth-open">去登录</button></p></section></div>';
- const body=mine.length?mine.map(l=>listingCard(l,'mine')).join(''):'<p class="board-quiet">你还没有发布过求助。<a href="#help">去「求助通达」发布一条</a>。</p>';
+ const body=mine.length?mine.map(l=>listingCard(l,'mine')).join(''):'<div class="empty board-empty">'+icon('board')+'<p class="board-quiet">你还没有发布过求助。去「求助通达」发布一条。</p><button type="button" class="btn small" data-action="nav" data-page="help">'+icon('plus')+'去发布求助</button></div>';
  return '<div class="board-page my-page">'+heading('','我的求助','看看你发布过的求助，以及现在有没有同学来帮忙。',`<a class="btn primary" href="#help">${icon('plus')}发布求助</a>`)+'<section class="panel board-list" id="my-list"><h2>我发布的求助'+(mine.length?' <span class="count">'+mine.length+'</span>':'')+'</h2>'+body+'</section></div>';
 }
 function boardFindListing(listingId){
@@ -938,7 +961,7 @@ function boardListSection(){
  const list=Array.isArray(boardListings)?boardListings:[];
  const filtered=boardFilteredListings(list);
  const groups=boardDateGroups(filtered);
- const body=groups.length?groups.map(g=>'<div class="board-date-group"><div class="board-date-title"><span>'+esc(g.label)+'</span><span class="count">'+g.rows.length+' 条</span></div>'+g.rows.map(l=>listingCard(l,'public')).join('')+'</div>').join(''):(list.length?'<p class="board-quiet">当前筛选没有正在生效的求助。<button type="button" class="btn text small" data-action="board-date-filter" data-value="all">查看全部日期</button></p>':'<p class="board-quiet">眼下没有正在生效的互助。想求助？<a href="#help">去「求助通达」发布一条</a>。</p>');
+ const body=groups.length?groups.map(g=>'<div class="board-date-group"><div class="board-date-title"><span>'+esc(g.label)+'</span><span class="count">'+g.rows.length+' 条</span></div>'+g.rows.map(l=>listingCard(l,'public')).join('')+'</div>').join(''):(list.length?'<p class="board-quiet">当前筛选没有正在生效的求助。<button type="button" class="btn text small" data-action="board-date-filter" data-value="all">查看全部日期</button></p>':'<div class="empty board-empty">'+icon('board')+'<p class="board-quiet">眼下没有正在生效的互助。想求助？去「求助通达」发布一条。</p><button type="button" class="btn small" data-action="nav" data-page="help">'+icon('plus')+'去发布求助</button></div>');
  return '<section class="panel board-list" id="board-list"><h2>正在生效'+(filtered.length?' <span class="count">'+filtered.length+'</span>':'')+'</h2>'+boardDateFilterBar()+body+'</section>';
 }
 function empty(text){return `<div class="empty">${icon('file')}<p>${text}</p></div>`}
@@ -996,16 +1019,25 @@ function chat(){
  const r=route(),id=r.id,source=r.source==='gallery'?'gallery':'',scopeKey=id+(source?':'+source:'');
  const a=state.agents.find(a=>a.id===id&&a.status==='published');
  if(!a)return heading('','助手暂不可用','回到找助手，选一个已经上线的。');
- const webReady=Boolean(ai.search?.ready&&(ai.search.identities||[]).includes(me().role));
- const webFirst=webReady&&ai.search?.mode==='web_first';
- const draftKey=id==='affairs'?chatDraftKey(scopeKey):scopeKey;
+ const knowledgeOnly=id!=='affairs'||source==='gallery';
+ const webReady=!knowledgeOnly&&Boolean(ai.search?.ready&&(ai.search.identities||[]).includes(me().role));
+ const webFirst=!knowledgeOnly&&webReady&&ai.search?.mode==='web_first';
+ const draftKey=chatV2Agent(id)?chatDraftKey(scopeKey):scopeKey;
  const prefill=chatDrafts[draftKey]||'';
- const docs=state.docs.filter(d=>d.agent===id&&d.status==='approved'),messages=id==='affairs'?(conversations.length?conversationMessages:(state.chats[currentProfile+':'+scopeKey]||[])):(state.chats[currentProfile+':'+scopeKey]||[]);
- const suggestions=id==='life'?['通达附近有什么吃的？','学校附近哪里有快递点？','通达周边周末去哪玩？','图书馆几点开放？']:id==='study'?['课程复习怎么安排？']:id==='affairs'?['学生证补办',webReady?'今天扬州天气怎么样？':'帮我制定一周复习计划']:['有哪些相关资料？'];
+ const docs=state.docs.filter(d=>d.agent===id&&d.status==='approved');
+ const scopedConversations=conversations.filter(c=>c.agentId===id&&(c.scope||'')===source);
+ const messages=chatV2Agent(id)?(scopedConversations.length?conversationMessages:(state.chats[currentProfile+':'+scopeKey]||[])):(state.chats[currentProfile+':'+scopeKey]||[]);
+ const suggestions=knowledgeOnly
+  ?(id==='life'?['图书馆几点开放？','快递在哪里拿？','宿舍有没有空调和热水？','保卫处报警电话是多少？']
+   :id==='study'?['平均学分绩点怎么算？','挂科后是补考还是重修？','体育课怎么选？','英语四级和免修怎么申请？']
+   :['学生证补办','校园一卡通丢了怎么办？','转专业需要什么条件？','成绩单怎么申请？'])
+  :(id==='life'?['通达附近有什么吃的？','学校附近哪里有快递点？','通达周边周末去哪玩？','图书馆几点开放？']:id==='study'?['课程复习怎么安排？']:id==='affairs'?['学生证补办',webReady?'今天扬州天气怎么样？':'帮我制定一周复习计划']:['有哪些相关资料？']);
  const modeLabel={local:'本地引导',ai_general:'一般建议',ai:'AI回答',web:'',web_general:'联网检索，模型未引用',web_retrieval:'联网搜索',map:'地图结果',weather:'天气实况',retrieval:'资料摘录',format_fallback:'按已有资料整理',no_evidence:'资料不足'};
  const modeTag=m=>{const label=m.mode in modeLabel?modeLabel[m.mode]:'历史回答';return label?'<small>'+esc(label)+'</small>':''};
- const askPlaceholder=id==='study'?'输入具体问题，例如：课程复习怎么安排？':id==='life'?'输入具体问题，例如：图书馆几点开放？':'输入具体问题，例如：校园一卡通丢了怎么办？';
- if(id==='affairs')return chatV2Page(a,{source,scopeKey,prefill,webReady,webFirst,docs,messages,suggestions,modeLabel});
+ const askPlaceholder=knowledgeOnly
+  ?(id==='study'?'输入具体问题，例如：平均学分绩点怎么算？':id==='life'?'输入具体问题，例如：图书馆几点开放？':'输入具体问题，例如：校园一卡通丢了怎么办？')
+  :(id==='study'?'输入具体问题，例如：课程复习怎么安排？':id==='life'?'输入具体问题，例如：图书馆几点开放？':'输入具体问题，例如：校园一卡通丢了怎么办？');
+ if(chatV2Agent(id))return chatV2Page(a,{source,scopeKey,prefill,webReady,webFirst,docs,messages,suggestions,modeLabel,knowledgeOnly,askPlaceholder});
  return ((id==='affairs'&&route().source!=='gallery')?'':`<a class="btn text small chat-back" href="#gallery" aria-label="返回找助手">${icon('chev')}返回找助手</a>`)+
  heading('',esc(a.name),webFirst?'直接联网搜索。':(id==='affairs'&&webReady?'优先查知识库；没有结果会联网搜索。':'直接问就行，回答仅供参考。'))+
  chatStatusBanner()+
@@ -1016,8 +1048,8 @@ function chat(){
  '<div class="suggestions">'+suggestions.map(s=>'<button data-action="suggest" data-value="'+s+'">'+s+'</button>').join('')+'</div><div class="composer">'+(chatErrors[scopeKey]?'<div class="reason" role="alert">'+esc(chatErrors[scopeKey])+'（没有生成成功回答，可重试）</div>':'')+
  '<form id="chat-form"><textarea name="question" aria-label="输入问题" placeholder="'+askPlaceholder+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><button class="btn primary" type="submit">发送 '+icon('arrow')+'</button></form>'+(me().role==='admin'?'<p>Enter 发送，Shift + Enter 换行。</p>':'')+'</div></section></div>';
 }
-// 通达AI聊天页：白底窄栏、居中欢迎语、底部圆角输入框（参考豆包）。只用于 affairs，其他助手沿用旧模板。
-const chatV2On=r=>r.page==='chat'&&r.id==='affairs'&&state.agents.some(a=>a.id==='affairs'&&a.status==='published');
+// 三个助手共用通达AI聊天页：白底窄栏、居中欢迎语、底部圆角输入框（参考豆包）。
+const chatV2On=r=>r.page==='chat'&&chatV2Agent(r.id)&&state.agents.some(a=>a.id===r.id&&a.status==='published');
 function growChatInput(el){
  if(!el||!el.style)return;
  el.style.height='auto';
@@ -1045,8 +1077,8 @@ function scheduleStreamPaint(){
  if(streamPaintTimer)return;
  streamPaintTimer=setTimeout(()=>{streamPaintTimer=null;paintStreamBubble()},50);
 }
-function chatHistoryPanel(){
- const items=conversations.filter(c=>c.agentId==='affairs');
+function chatHistoryPanel(agentId,scope){
+ const items=conversations.filter(c=>c.agentId===agentId&&(c.scope||'')===scope);
  if(conversationLoading&&!items.length)return '<p class="chat-history-empty">正在加载历史…</p>';
  if(!items.length)return '<div class="chat-history-empty">还没有对话记录<p>在下方输入问题，发送后会出现在这里。</p></div>';
  const groups=[{label:'今天',items:[]},{label:'最近 7 天',items:[]},{label:'更早',items:[]}];
@@ -1073,14 +1105,14 @@ async function loadConversation(id,quiet=false){
   if(seq===conversationSeq){conversationLoading=false;conversationLoadingId='';render()}
  }
 }
-function newConversationState(){
- newChatIntent=true;pinnedConversation=false;activeConversationId=null;conversationMessages=[];conversationLoading=false;conversationLoadingId='';conversationLoadFailedId='';loadedConversationId='';historyOpen=false;conversationSeq++;storeActiveConversation('');
+function newConversationState(agentId,scope){
+ newChatIntent=true;pinnedConversation=false;activeConversationId=null;conversationMessages=[];conversationLoading=false;conversationLoadingId='';conversationLoadFailedId='';loadedConversationId='';historyOpen=false;conversationSeq++;storeActiveConversation('',agentId||route().id,scope===undefined?(route().source||''):scope);
 }
 function openConversation(id){
  if(busy)return toast('正在生成回答，请稍后再试。');
  newChatIntent=false;pinnedConversation=true;historyOpen=false;
- if(id===loadedConversationId&&conversationLoadFailedId!==id){activeConversationId=id;storeActiveConversation(id);render();return}
- activeConversationId=id;conversationMessages=[];loadedConversationId='';storeActiveConversation(id);
+ if(id===loadedConversationId&&conversationLoadFailedId!==id){activeConversationId=id;storeActiveConversation(id,route().id,route().source||'');render();return}
+ activeConversationId=id;conversationMessages=[];loadedConversationId='';storeActiveConversation(id,route().id,route().source||'');
  loadConversation(id);
 }
 function startNewConversation(){
@@ -1105,25 +1137,26 @@ async function deleteConversation(id){
  }catch(e){toast(e.message)}
  finally{busy=false;updateBusy()}
 }
-function chatV2Page(a,{source,scopeKey,prefill,webReady,webFirst,docs,messages,suggestions,modeLabel}){
+function chatV2Page(a,{source,scopeKey,prefill,webReady,webFirst,docs,messages,suggestions,modeLabel,knowledgeOnly,askPlaceholder}){
  const loading=conversationLoading;
  const waiting=Boolean(pendingChat&&pendingChat.aid===a.id&&(('conversationId' in pendingChat)?(pendingChat.conversationId||null)===(activeConversationId||null):(pendingChat.scope||'')===source));
  const errorKey=chatDraftKey(scopeKey);
  const suggest=s=>'<button type="button" data-action="suggest" data-value="'+esc(s)+'">'+esc(s)+'</button>';
- const hint=webFirst?'':webReady?'优先查知识库；没有结果会联网搜索。':'直接问就行，回答仅供参考。';
- const ask=m=>{
+ const hint=knowledgeOnly?'只依据本地已审核资料回答':webFirst?'':webReady?'优先查知识库；没有结果会联网搜索。':'直接问就行，回答仅供参考。';
+ const ask=(m,showAvatar=true)=>{
   const label=m.mode in modeLabel?modeLabel[m.mode]:'历史回答';
-  return '<div class="message assistant"><span class="mini-avatar" aria-hidden="true">'+icon(a.icon)+'</span><div class="bubble rich">'+(label?'<p class="answer-mode mode-'+esc(m.mode)+'">'+esc(label)+'</p>':'')+formatBubble(displayAnswer(m))+'</div></div>';
+  const avatar='<span class="mini-avatar'+(showAvatar?'':' ghost')+'" aria-hidden="true">'+(showAvatar?icon(a.icon):'')+'</span>';
+  return '<div class="message assistant">'+avatar+'<div class="bubble rich">'+(label?'<p class="answer-mode mode-'+esc(m.mode)+'">'+esc(label)+'</p>':'')+formatBubble(displayAnswer(m))+'</div></div>';
  };
  const say=text=>'<div class="message user"><div class="bubble">'+esc(text)+'</div></div>';
- const history='<aside class="chat-history'+(historyOpen?' open':'')+'" id="chat-history" aria-label="对话历史"><div class="chat-history-head"><strong>对话历史</strong><div class="chat-history-head-actions"><button type="button" class="btn small chat-history-new" data-action="conversation-new">'+icon('plus')+'新对话</button><button type="button" class="chat-history-collapse" data-action="conversation-collapse-history" aria-label="收起对话历史" title="收起对话历史">'+icon('panelCollapse')+'</button></div></div><div class="chat-history-list">'+chatHistoryPanel()+'</div></aside><div class="chat-history-backdrop'+(historyOpen?' open':'')+'" data-action="conversation-close-history" aria-hidden="true"></div>';
- const head='<header class="chat-top"><div class="chat-top-row"><button type="button" class="btn text small chat-history-toggle" data-action="conversation-toggle-history" aria-label="打开对话历史">'+icon('clock')+'历史</button>'+(source==='gallery'?`<a class="btn text small chat-back" href="#gallery" aria-label="返回找助手">${icon('chev')}返回找助手</a>`:'')+'<div class="chat-head"><div class="agent-icon '+a.color+'">'+icon(a.icon)+'</div><div><h2>'+esc(a.name)+'</h2>'+(isStudent()?'':'<small>'+docs.length+' 份已审核资料</small>')+'</div></div><span class="chat-status'+(webReady?'':' local')+'">'+(webReady?'联网搜索已开启':'本地资料优先')+'</span></div>'+chatStatusBanner()+'</header>';
+ const history='<aside class="chat-history'+(historyOpen?' open':'')+'" id="chat-history" aria-label="对话历史"><div class="chat-history-head"><strong>对话历史</strong><div class="chat-history-head-actions"><button type="button" class="btn small chat-history-new" data-action="conversation-new">'+icon('plus')+'新对话</button><button type="button" class="chat-history-collapse" data-action="conversation-collapse-history" aria-label="收起对话历史" title="收起对话历史">'+icon('panelCollapse')+'</button></div></div><div class="chat-history-list">'+chatHistoryPanel(a.id,source)+'</div></aside><div class="chat-history-backdrop'+(historyOpen?' open':'')+'" data-action="conversation-close-history" aria-hidden="true"></div>';
+ const head='<header class="chat-top"><div class="chat-top-row"><button type="button" class="btn text small chat-history-toggle" data-action="conversation-toggle-history" aria-label="打开对话历史">'+icon('clock')+'历史</button>'+((source==='gallery'||a.id!=='affairs')?`<a class="btn text small chat-back" href="#gallery" aria-label="返回找助手">${icon('chev')}返回找助手</a>`:'')+'<div class="chat-head"><div class="agent-icon '+a.color+'">'+icon(a.icon)+'</div><div><h2>'+esc(a.name)+'</h2>'+(isStudent()?'':'<small>'+docs.length+' 份已审核资料</small>')+'</div></div><span class="chat-status'+((!knowledgeOnly&&webReady)?'':' local')+'">'+(knowledgeOnly?'本地知识库':webReady?'联网搜索已开启':'本地资料优先')+'</span></div>'+chatStatusBanner()+'</header>';
  const body=loading
   ?'<div class="chat-loading" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>正在加载对话…</div>'
   :messages.length||waiting
-  ?'<div class="messages chat-thread" id="messages" role="log" aria-label="对话记录" data-scope="'+esc(conversationScopeToken(scopeKey))+'">'+messages.map(m=>m.role==='user'?say(m.text):ask(m)).join('')+(waiting?say(pendingChat.question)+'<div class="message assistant"><span class="mini-avatar" aria-hidden="true">'+icon(a.icon)+'</span><div class="bubble rich" id="chat-stream-bubble">'+(pendingChat.streamText?streamBubbleMarkup():'<p class="chat-typing" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>'+(ai.ready?(webFirst?'正在联网检索…':'正在查资料或联网检索…'):'正在查找已有资料…')+'</p>')+'</div></div>':'')+'</div>'
+  ?'<div class="messages chat-thread" id="messages" role="log" aria-label="对话记录" data-scope="'+esc(conversationScopeToken(scopeKey))+'">'+messages.map((m,i)=>m.role==='user'?say(m.text):ask(m,i===0||messages[i-1].role==='user')).join('')+(waiting?say(pendingChat.question)+'<div class="message assistant"><span class="mini-avatar" aria-hidden="true">'+icon(a.icon)+'</span><div class="bubble rich" id="chat-stream-bubble">'+(pendingChat.streamText?streamBubbleMarkup():'<p class="chat-typing" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>'+(knowledgeOnly?'正在查本地资料…':ai.ready?(webFirst?'正在联网检索…':'正在查资料或联网检索…'):'正在查找已有资料…')+'</p>')+'</div></div>':'')+'</div>'
   :'<div class="chat-welcome"><div class="chat-welcome-inner"><h1 class="chat-greeting">你好，有什么可以帮你？</h1><p class="chat-sub">'+esc(a.description||'')+'</p><div class="chat-recommend"><p class="chat-recommend-title">为你推荐</p><div class="suggestions">'+suggestions.map(suggest).join('')+'</div></div></div></div>';
- return '<div class="chat-layout solo chat-v2-layout"><section class="chat-v2 has-history'+(historyCollapsed?' history-collapsed':'')+'">'+history+'<div class="chat-main"><button type="button" class="chat-history-expand" data-action="conversation-expand-history" aria-label="展开对话历史" title="展开对话历史">'+icon('panelExpand')+'</button>'+head+'<div class="chat-body">'+body+'</div><div class="composer chat-composer"><div class="chat-column">'+(messages.length&&!waiting&&!loading?'<div class="suggestions chat-followups">'+suggestions.map(suggest).join('')+'</div>':'')+(chatErrors[errorKey]?'<div class="reason" role="alert">'+esc(chatErrors[errorKey])+'（没有生成成功回答，可重试）</div>':'')+'<form id="chat-form"><div class="composer-box"><textarea name="question" aria-label="输入问题" placeholder="例如：校园一卡通丢了怎么办？" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><div class="composer-actions"><span class="composer-hint">'+hint+'</span><button class="composer-send" type="submit" aria-label="发送">'+icon('arrow')+'</button></div></div></form><p class="composer-tip">回答仅供参考，重要事项请以学校最新通知为准；追问会结合当前对话理解。'+(me().role==='admin'?'Enter 发送，Shift + Enter 换行。':'')+'</p></div></div></div></section></div>';
+ return '<div class="chat-layout solo chat-v2-layout"><section class="chat-v2 has-history'+(historyCollapsed?' history-collapsed':'')+'">'+history+'<div class="chat-main"><button type="button" class="chat-history-expand" data-action="conversation-expand-history" aria-label="展开对话历史" title="展开对话历史">'+icon('panelExpand')+'</button>'+head+'<div class="chat-body">'+body+'</div><div class="composer chat-composer"><div class="chat-column">'+(messages.length&&!waiting&&!loading?'<div class="suggestions chat-followups">'+suggestions.map(suggest).join('')+'</div>':'')+(chatErrors[errorKey]?'<div class="reason" role="alert">'+esc(chatErrors[errorKey])+'（没有生成成功回答，可重试）</div>':'')+'<form id="chat-form"><div class="composer-box"><textarea name="question" aria-label="输入问题" placeholder="'+esc(askPlaceholder||'例如：校园一卡通丢了怎么办？')+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><div class="composer-actions"><span class="composer-hint">'+hint+'</span><button class="composer-send" type="submit" aria-label="发送">'+icon('arrow')+'</button></div></div></form><p class="composer-tip">回答仅供参考，重要事项请以学校最新通知为准；追问会结合当前对话理解。'+(me().role==='admin'?'Enter 发送，Shift + Enter 换行。':'')+'</p></div></div></div></section></div>';
 }
 function adminUsersPanel(){
  const users=Array.isArray(state.users)?state.users:[];
@@ -1186,10 +1219,17 @@ function boardReviewModal(listingId){
 }
 function render(){
  const r=route(),routeKey=r.page+'/'+(r.id||'')+'/'+(r.source||'');
- if(r.page==='chat'&&routeKey!==lastChatRouteKey){pinnedConversation=false;if(r.id!=='affairs'){conversationLoading=false;conversationLoadingId=''}}
+ if(r.page==='chat'&&routeKey!==lastChatRouteKey){
+  pinnedConversation=false;
+  conversationMessages=[];
+  loadedConversationId='';
+  conversationLoading=false;
+  conversationLoadingId='';
+  conversationLoadFailedId='';
+ }
  lastChatRouteKey=routeKey;
  if(r.page==='chat')ensureActiveConversation();
- if(r.page==='chat'&&r.id==='affairs'&&activeConversationId&&loadedConversationId!==activeConversationId)conversationLoading=true;
+ if(r.page==='chat'&&chatV2Agent(r.id)&&activeConversationId&&loadedConversationId!==activeConversationId)conversationLoading=true;
  if(account?.mustChangePwd&&r.page!=='login'){location.hash='#login';return}
  if(isStudent()&&(r.page==='team'||r.page==='admin')){if(location.hash!=='#board')location.hash='#board';return}
  document.title=r.page==='home'?'校集':`${pageTitle(r)} · 校集`;
@@ -1202,7 +1242,7 @@ function render(){
   // 通达AI：发新问题或原本就在底部时才贴底，翻看历史时不被拉回。
   if(el){el.scrollTop=!prevScope||el.dataset?.scope!==prevScope||chatScrollEnd||prevNear?el.scrollHeight:prevTop;chatScrollEnd=false}
   const form=document.getElementById('chat-form');growChatInput(form&&form.querySelector?.('textarea'));
-  if(r.id==='affairs'&&activeConversationId&&loadedConversationId!==activeConversationId)loadConversation(activeConversationId,true);
+  if(chatV2Agent(r.id)&&activeConversationId&&loadedConversationId!==activeConversationId)loadConversation(activeConversationId,true);
  }
  if(['board','help','mine'].includes(r.page)&&boardNeedsRefresh&&!boardBusy){
   boardBusy=true;boardNeedsRefresh=false;
@@ -1245,16 +1285,17 @@ function editDoc(id){const d=state.docs.find(d=>d.id===id&&d.owner===currentProf
 async function sendChat(question){
  const q=question.trim();if(!q||q.length>500||busy||conversationLoading)return;
  const r=route(),aid=r.id,source=r.source==='gallery'?'gallery':'',scopeKey=aid+(source?':'+source:'');
+ const knowledgeOnly=aid!=='affairs'||source==='gallery';
  ensureActiveConversation();
- const draftKey=aid==='affairs'?chatDraftKey(scopeKey):scopeKey;
- if(aid==='life'&&placesUi.useForAnswer&&Date.parse(placesUi.result?.expiresAt||'')<=Date.now()){placesUi.useForAnswer=false;placesUi.result=null;placesUi.error='地图结果已过期，已取消引用。请重新查询地点后提问。';chatDrafts[draftKey]=q;render();return toast(placesUi.error)}
+ const draftKey=chatV2Agent(aid)?chatDraftKey(scopeKey):scopeKey;
+ if(!knowledgeOnly&&aid==='life'&&placesUi.useForAnswer&&Date.parse(placesUi.result?.expiresAt||'')<=Date.now()){placesUi.useForAnswer=false;placesUi.result=null;placesUi.error='地图结果已过期，已取消引用。请重新查询地点后提问。';chatDrafts[draftKey]=q;render();return toast(placesUi.error)}
  if(ai.configIssue){chatErrors[draftKey]=ai.configIssue;chatDrafts[draftKey]=q;render();return toast('请检查项目根目录 .env 中的 CAMPUS_AI_MODEL。')}
  const profile=currentProfile,conversationId=activeConversationId;
  busy=true;delete chatErrors[draftKey];delete chatDrafts[draftKey];pendingChat={aid,scope:source,question:q,conversationId,streamText:''};chatScrollEnd=true;render();
  try{
-  const payload={agentId:aid,question:q,cloudConsent:true,webConsent:true,...(source?{scope:source}:{}),...(conversationId?{conversationId}:{}),...(aid==='life'&&placesUi.useForAnswer&&placesUi.result?.contextToken?{placesContext:placesUi.result.contextToken}:{})};
-  // 通达AI 走 SSE 逐字输出；其他助手保持一次性返回。
-  const data=aid==='affairs'
+  const payload={agentId:aid,question:q,cloudConsent:true,webConsent:true,...(source?{scope:source}:{}),...(conversationId?{conversationId}:{}),...(!knowledgeOnly&&aid==='life'&&placesUi.useForAnswer&&placesUi.result?.contextToken?{placesContext:placesUi.result.contextToken}:{})};
+  // 三个助手统一走 SSE 逐字输出；其他未纳入的助手保持一次性返回。
+  const data=chatV2Agent(aid)
    ?await apiStream('chat/stream',payload,{
      onToken:token=>{if(pendingChat){pendingChat.streamText=(pendingChat.streamText||'')+token;scheduleStreamPaint()}},
      onReset:()=>{if(pendingChat){pendingChat.streamText='';scheduleStreamPaint()}}
@@ -1262,21 +1303,20 @@ async function sendChat(question){
    :await api('chat',payload);
   if(currentProfile===profile){
    applyResult(data);
-   if(aid==='affairs'&&data.conversationId){
+   if(chatV2Agent(aid)&&data.conversationId&&route().id===aid&&(route().source||'')===source){
     conversationMessages=[...conversationMessages,{role:'user',text:q,time:new Date().toISOString()},data.message];
     activeConversationId=data.conversationId;loadedConversationId=data.conversationId;conversationLoading=false;conversationLoadingId='';conversationLoadFailedId='';
-    newChatIntent=false;pinnedConversation=true;storeActiveConversation(activeConversationId);
+    newChatIntent=false;pinnedConversation=true;storeActiveConversation(activeConversationId,aid,source);
    }
   }
  }catch(e){
-  const key=aid==='affairs'?chatDraftKey(scopeKey):scopeKey;
-  chatErrors[key]=e.message;chatDrafts[key]=q;
+  chatErrors[draftKey]=e.message;chatDrafts[draftKey]=q;
   try{const latest=await api('config');if(currentProfile===profile)applyResult(latest)}catch{}
   toast(e.message)
  }finally{
   clearStreamPaint();busy=false;pendingChat=null;chatScrollEnd=true;render();
   const input=document.querySelector('#chat-form textarea');
-  if(input&&route().id===aid){const key=aid==='affairs'?chatDraftKey(scopeKey):scopeKey;if(chatErrors[key])input.value=q;input.focus()}
+  if(input&&route().id===aid){if(chatErrors[draftKey])input.value=q;input.focus()}
  }
 }
 document.addEventListener('change',async e=>{
@@ -1349,7 +1389,7 @@ document.addEventListener('click',async e=>{
  if(a.action==='auth-peek'){authShowPassword=!authShowPassword;const pass=document.getElementById('auth-pass');if(pass)pass.type=authShowPassword?'text':'password';el.textContent=authShowPassword?'隐藏':'显示';el.setAttribute('aria-pressed',authShowPassword?'true':'false');return}
  if(a.action==='auth-forgot'){authForgot=true;return render()}
  if(a.action==='chat'){const source=a.source==='gallery'?'gallery':'',key=a.id+(source?':'+source:'');delete chatErrors[key];return go('chat',a.id,source)}
- if(a.action==='prefill-chat'){const id=a.id,key=id==='affairs'?'new:'+id:id;if(id==='affairs')newConversationState();chatDrafts[key]=a.value||'';delete chatErrors[key];return go('chat',id)}
+ if(a.action==='prefill-chat'){const id=a.id,key=chatV2Agent(id)?'new:'+id:id;if(chatV2Agent(id))newConversationState(id,'');chatDrafts[key]=a.value||'';delete chatErrors[key];return go('chat',id)}
  if(a.action==='category'){category=a.value;return render()}
  if(a.action==='board-date-filter'){const value=['all','today','week'].includes(a.value)?a.value:'all';boardDateFilter=value;if(value!=='custom')boardDateCustom='';return render()}
  if(a.action==='board-detail')return boardDetailModal(a.id,a.context==='mine'?'mine':'board');
