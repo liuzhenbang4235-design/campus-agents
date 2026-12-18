@@ -87,7 +87,9 @@
 .window-hours button.active{background:#e9edff;color:var(--blue);font-weight:700;border-color:#c9d4ff}
 #board-hours-note{margin:-4px 0 12px}
 .listing-thumb{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block;background:#f6f8fc}
-.listing-shot{display:inline-block;margin:0 0 8px}
+.listing-shots{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.listing-shots:empty{display:none;margin:0}
+.listing-shot{display:inline-block;margin:0}
 .board-card{align-items:flex-start}
 .board-list{margin-top:18px}
 .board-list h2{margin-bottom:8px}
