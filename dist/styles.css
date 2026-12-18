@@ -209,6 +209,7 @@ body:has(.shell-home){background:#07090f;overflow:hidden}
 }
 .board-page{display:flex;flex-direction:column}
 .board-page .board-list{order:2;margin-top:0}
+.board-page .board-expired{margin-top:18px}
 .board-page .board-list.panel,.board-page .board-inbox.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:25px}
 .board-page .board-register.panel{background:transparent;border:0;padding:0;box-shadow:none}
 .help-page .board-register.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:25px;box-shadow:none}

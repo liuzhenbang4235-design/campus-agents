@@ -70,6 +70,83 @@ test('expired listings are hidden from board list and chat retrieval',async t=>{
  const app2=createApp(opts);
  assert.deepEqual(app2.board.listActive(),[]);
  assert.deepEqual(app2.board.matchListings('有没有高数代课'),[]);
+ const expired=app2.board.listExpired();
+ assert.equal(expired.length,1);
+ assert.equal(expired[0].id,id);
+ assert.equal(expired[0].type,'代课');
+ assert.equal(expired[0].description,'周三下午高等数学代课');
+ assert.equal(expired[0].expired,true);
+ assert.equal(Object.hasOwn(expired[0],'ownerName'),false);
+ assert.equal(Object.hasOwn(expired[0],'contact'),false);
+ assert.equal(Object.hasOwn(expired[0],'ownerStudentId'),false);
+ assert.equal(JSON.stringify(expired).includes('乙'),false);
+ assert.equal(JSON.stringify(expired).includes('QQ 10001'),false);
+ await new Promise(r=>app2.server.listen(0,'127.0.0.1',r));
+ t.after(()=>{app2.server.closeAllConnections();app2.server.close()});
+ const res=await fetch('http://127.0.0.1:'+app2.server.address().port+'/api/board');
+ const body=await res.json();
+ assert.equal(res.status,200);
+ assert.deepEqual(body.listings,[]);
+ assert.equal(body.expired.length,1);
+ assert.equal(body.expired[0].id,id);
+ assert.equal(JSON.stringify(body.expired).includes('乙'),false);
+ assert.equal(JSON.stringify(body.expired).includes('QQ 10001'),false);
+ assert.equal(JSON.stringify(body.listings).includes('周三下午高等数学代课'),false);
+});
+
+test('expired list keeps only public unsolved listings and omits publisher details',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'campus-board-expired-'));
+ const file=path.join(dir,'board.json');
+ const board=createBoard({file});
+ const me=board.register({studentId:'20240011',password:'secret12',displayName:'真实同学'});
+ const owner={studentId:me.studentId};
+ const now=Date.now();
+ const live=board.createListing(owner,{type:'快递',description:'还在生效的取件',contact:'微信 live',...windowFields(2,now)});
+ const soon=board.createListing(owner,{type:'代办',description:'即将过期但还没到',contact:'微信 soon',...windowFields(1,now)});
+ const solved=board.createListing(owner,{type:'闲置书',description:'已经解决的旧书',contact:'微信 solved',...windowFields(2,now)});
+ board.resolveListing(owner,solved.id);
+ const down=board.createListing(owner,{type:'二手物品',description:'已经下架的物品',contact:'微信 down',...windowFields(2,now)});
+ board.takeDown(owner,down.id);
+ const lasting=board.createListing(owner,{type:'陪诊',description:'长期有效的陪诊',contact:'微信 long',longTerm:true,windowStart:new Date(now-60000).toISOString()});
+ const future=board.createListing(owner,{type:'摄影',description:'还没开始的摄影',contact:'微信 future',windowStart:new Date(now+86400000).toISOString(),windowEnd:new Date(now+2*86400000).toISOString()});
+ const expired=board.createListing(owner,{type:'其他',description:'以前发布并且已经到期的求助',contact:'微信 expired-secret',...windowFields(2,now)});
+ const past=new Date(now-3600000).toISOString();
+ const raw=JSON.parse(fs.readFileSync(file,'utf8'));
+ for(const row of raw.listings){
+  if([solved.id,down.id,expired.id].includes(row.id)){row.windowEnd=past;row.expiresAt=past}
+ }
+ fs.writeFileSync(file,JSON.stringify(raw));
+ const again=createBoard({file});
+ assert.deepEqual(again.listExpired().map(l=>l.id),[expired.id]);
+ const shown=again.listExpired()[0];
+ assert.equal(shown.description,'以前发布并且已经到期的求助');
+ assert.equal(shown.expired,true);
+ assert.equal(Object.hasOwn(shown,'ownerName'),false);
+ assert.equal(Object.hasOwn(shown,'contact'),false);
+ assert.equal(JSON.stringify(shown).includes('真实同学'),false);
+ assert.equal(JSON.stringify(shown).includes('expired-secret'),false);
+ const activeIds=again.listActive().map(l=>l.id);
+ for(const id of [live.id,soon.id,solved.id,lasting.id])assert.ok(activeIds.includes(id),id);
+ for(const id of [expired.id,down.id,future.id])assert.equal(activeIds.includes(id),false,id);
+ assert.equal(again.matchListings('以前发布并且已经到期的求助').length,0);
+ const reviewFile=path.join(dir,'review.json');
+ const reviewed=createBoard({file:reviewFile,review:true});
+ const reviewer=reviewed.register({studentId:'20240012',password:'secret12',displayName:'待审同学'});
+ const who={studentId:reviewer.studentId};
+ const pending=reviewed.createListing(who,{type:'快递',description:'还没公开的过期草稿',contact:'微信 pending',...windowFields(2,now)});
+ const rejected=reviewed.createListing(who,{type:'其他',description:'被驳回后过期',contact:'微信 rejected',...windowFields(2,now)});
+ reviewed.reviewListing(rejected.id,{decision:'reject',reason:'内容不合适'});
+ const approved=reviewed.createListing(who,{type:'代办',description:'审核通过后才过期',contact:'微信 approved',...windowFields(2,now)});
+ reviewed.reviewListing(approved.id,{decision:'approve'});
+ const reviewRaw=JSON.parse(fs.readFileSync(reviewFile,'utf8'));
+ for(const row of reviewRaw.listings){row.windowEnd=past;row.expiresAt=past}
+ fs.writeFileSync(reviewFile,JSON.stringify(reviewRaw));
+ const reviewedAgain=createBoard({file:reviewFile,review:true});
+ assert.deepEqual(reviewedAgain.listExpired().map(l=>l.id),[approved.id]);
+ assert.equal(reviewedAgain.listExpired().some(l=>l.id===pending.id||l.id===rejected.id),false);
+ assert.equal(JSON.stringify(reviewedAgain.listExpired()).includes('待审同学'),false);
+ assert.equal(JSON.stringify(reviewedAgain.listExpired()).includes('微信 approved'),false);
+ fs.rmSync(dir,{recursive:true,force:true});
 });
 
 test('chat retrieval hits active campus board listings as peer sources',async t=>{
@@ -1385,4 +1462,52 @@ globalThis.__legacy=listingImageUrls({image:${JSON.stringify(first)}});
  assert.equal(ctx.__bmpUrl,bmp);
  assert.equal(ctx.__bad,'');
  assert.equal(JSON.stringify(ctx.__legacy),JSON.stringify([first]));
+});
+
+test('expired board section lists real expired requests and ignores the date filter',()=>{
+ const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){},scrollTop:0}},querySelectorAll(){return []}};
+ const location={hash:'#board',origin:'http://127.0.0.1:4173'};
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location,history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ const image='/api/board/images/22222222-2222-4222-8222-222222222222.png';
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8')+`
+account=null;
+currentProfile='student';
+boardListings=[];
+boardExpired=[];
+location.hash='#board';
+boardDateFilter='all';
+globalThis.__empty=boardPage();
+const old=new Date(Date.now()-10*86400000).toISOString();
+boardListings=[
+ {id:'live-old',type:'快递',description:'十天前仍在生效的求助',ownerName:'甲同学',contact:'微信 live-secret',createdAt:old,windowText:'长期',status:'active',helpCount:0,resolution:'open',role:'need'}
+];
+boardExpired=[
+ {id:'gone',type:'其他',description:'以前发布并且已经到期的真实求助',display:'其他 · 以前发布并且已经到期的真实求助',role:'need',createdAt:old,windowText:'10-01 09:00 – 10-01 18:00',expired:true,resolution:'open',image:${JSON.stringify(image)}}
+];
+boardDateFilter='all';
+globalThis.__all=boardPage();
+boardDateFilter='today';
+globalThis.__today=boardPage();
+`,ctx);
+ assert.doesNotMatch(ctx.__empty,/id="board-expired"/);
+ assert.match(ctx.__empty,/眼下没有正在生效的互助/);
+ assert.match(ctx.__all,/id="board-list"/);
+ assert.match(ctx.__all,/十天前仍在生效的求助/);
+ assert.match(ctx.__all,/id="board-expired"/);
+ assert.match(ctx.__all,/这些是同学以前发布、现已过期的求助，仅供查看。/);
+ assert.match(ctx.__all,/以前发布并且已经到期的真实求助/);
+ const expired=ctx.__all.split('id="board-expired"')[1];
+ assert.match(expired,/>已过期</);
+ assert.match(expired,/class="tag">已过期</);
+ assert.match(expired,/以前发布并且已经到期的真实求助/);
+ assert.match(expired,/class="listing-thumb"/);
+ assert.doesNotMatch(expired,/甲同学|微信 live-secret/);
+ assert.doesNotMatch(expired,/data-action="board-detail"|发布者|联系方式|board-card-who/);
+ assert.equal((ctx.__all.match(/id="board-date-filter"/g)||[]).length,1);
+ assert.match(ctx.__today,/当前筛选没有正在生效的求助/);
+ assert.doesNotMatch(ctx.__today.split('id="board-expired"')[0],/以前发布并且已经到期的真实求助/);
+ const todayExpired=ctx.__today.split('id="board-expired"')[1];
+ assert.match(todayExpired,/以前发布并且已经到期的真实求助/);
+ assert.match(todayExpired,/这些是同学以前发布、现已过期的求助，仅供查看。/);
+ assert.doesNotMatch(todayExpired,/data-action="board-detail"|十天前仍在生效的求助/);
 });
