@@ -386,26 +386,31 @@ function updateBusy(){
  const lock=busy||conversationLoading;
  document.querySelectorAll('#profile,#chat-form button,#chat-form textarea,.suggestions button,#chat-history button,.chat-history-toggle,#places-form input,#places-form select,#places-form button').forEach(el=>el.disabled=lock||(el.closest('#places-form')&&el.tagName==='BUTTON'&&!(placesUi.provider==='local'?ai.places?.localReady:ai.places?.ready)))
 }async function switchProfile(value){if(!demoIdentities){toast('当前为公开访问，不能切换演示身份。');return}if(busy)return;try{resetUserScopedState();applyResult(await api('session',{profile:value}));closeModal();render();toast('已切换至'+me().label)}catch(e){toast(e.message);render()}}
-async function boot(){try{const params=new URLSearchParams(location.search),wanted=params.get('profile'),page=params.get('page');applyResult(await api('state'));if(demoIdentities&&wanted&&Object.hasOwn(profiles,wanted))applyResult(await api('session',{profile:wanted}));if(wanted||page){if(page&&['home','gallery','board','help','mine','chat','upload','team','admin'].includes(page))history.replaceState(null,'',location.pathname+'#'+page);else history.replaceState(null,'',location.pathname+(location.hash||''))}if(!location.hash||location.hash==='#')history.replaceState(null,'','#home');menuOpen=defaultMenuOpen();startBoardPolling();render()}catch(e){document.getElementById('app').innerHTML='<main class="panel lock-page"><h1>请启动第二步本地服务</h1><p>'+(/Mac/i.test(navigator.platform||navigator.userAgent)?'在终端进入项目文件夹运行 <code>node server.cjs</code>，或双击“打开原型.command”':'双击项目文件夹内的“打开原型.cmd”')+'，再访问 '+esc(location.origin)+'。</p><p>'+esc(e.message)+'</p></main>'}}
+async function boot(){try{const params=new URLSearchParams(location.search),wanted=params.get('profile'),page=params.get('page');applyResult(await api('state'));if(demoIdentities&&wanted&&Object.hasOwn(profiles,wanted))applyResult(await api('session',{profile:wanted}));if(wanted||page){if(page&&['home','gallery','board','help','mine','chat','upload','team','kb','admin'].includes(page))history.replaceState(null,'',location.pathname+'#'+page);else history.replaceState(null,'',location.pathname+(location.hash||''))}if(!location.hash||location.hash==='#')history.replaceState(null,'','#home');menuOpen=defaultMenuOpen();startBoardPolling();render()}catch(e){document.getElementById('app').innerHTML='<main class="panel lock-page"><h1>请启动第二步本地服务</h1><p>'+(/Mac/i.test(navigator.platform||navigator.userAgent)?'在终端进入项目文件夹运行 <code>node server.cjs</code>，或双击“打开原型.command”':'双击项目文件夹内的“打开原型.cmd”')+'，再访问 '+esc(location.origin)+'。</p><p>'+esc(e.message)+'</p></main>'}}
 
-let currentProfile='student',category='全部',query='',reviewTab='docs',teamTab='agents';
+let currentProfile='student',category='全部',query='',reviewTab='docs',teamTab='agents',docSourceFilter='全部',docAgeFilter='全部',publishedFoldOpen=false;
+let kbTab='pending',kbAgentFilter='全部',kbCategoryFilter='全部',kbQuery='';
 const me=()=>profiles[currentProfile];
 const accountRole=()=>account&&['super_admin','reviewer','user'].includes(account.role)?account.role:'user';
 const isSuperAdminUI=()=>me().role==='admin'||accountRole()==='super_admin';
 const isReviewerUI=()=>isSuperAdminUI()||accountRole()==='reviewer';
 const isStudent=()=>me().role==='student'&&!isReviewerUI();
+const canKbUI=()=>isReviewerUI()||me().role==='team';
 const homePage=()=>isStudent()?'chat':'gallery';
-const teamProfile={name:'校集团队',lens:'校园助手',blurb:'生活、办事和学习都在这个工作台。打开已上线助手，或从「贡献资料」提交。',home:'校集团队一个入口，负责生活、办事和学习。',heroEye:'校集团队',heroTitle:'生活、办事和学习，在同一工作台',heroBody:'已上线的助手可以直接打开。草稿集中在这里提交审核。',emptyAgents:'还没有助手。创建一个，覆盖校园生活、办事或学习。',emptyDocs:'暂时没有关联资料。贡献一份，审核通过后会出现在助手里。',emptySearch:'没有找到相关助手。草稿在团队工作台，也可以换个分类。',guideEye:'一个入口',guideTitle:'生活、办事和学习',guide:'同一支校集团队维护这三类助手。下面可以直接打开、处理草稿，或贡献资料。',uploadSub:'交给生活、办事和学习助手。管理员审核通过后，同学才能问到。',uploadPh:'例如：学生证补办材料，或课程复习方法（示例）',contribute:'贡献资料',contributeHint:'生活、办事和学习助手都可以提交。',prompts:[{id:'life',q:'图书馆几点开放？'},{id:'affairs',q:'校园一卡通丢了怎么办？'},{id:'study',q:'课程复习怎么安排？'}]};
+const teamProfile={name:'校集团队',lens:'校园助手',blurb:'生活、办事和学习都在这个工作台。打开已上线助手，或到「知识库审核」上传资料。',home:'校集团队一个入口，负责生活、办事和学习。',heroEye:'校集团队',heroTitle:'生活、办事和学习，在同一工作台',heroBody:'已上线的助手可以直接打开。草稿集中在这里提交审核。',emptyAgents:'还没有助手。创建一个，覆盖校园生活、办事或学习。',emptyDocs:'暂时没有关联资料。到「知识库审核」上传并整理资料。',emptySearch:'没有找到相关助手。草稿在团队工作台，也可以换个分类。',guideEye:'一个入口',guideTitle:'生活、办事和学习',guide:'同一支校集团队维护这三类助手。下面可以直接打开、处理草稿，或到「知识库审核」上传和整理资料。',contribute:'知识库审核',contributeHint:'生活、办事和学习助手都可以提交。',prompts:[{id:'life',q:'图书馆几点开放？'},{id:'affairs',q:'校园一卡通丢了怎么办？'},{id:'study',q:'课程复习怎么安排？'}]};
 const ours=a=>a&&(a.team==='t1'||a.team==='t2');
 const teamPack=()=>me().role==='team'?teamProfile:null;
 const teamName=id=>id?'校集团队':'';
 const productCrumb=()=>me().role==='team'?teamProfile.name:'校集';
 const statusLabel={draft:'草稿',pending:'待审核',published:'已上线',approved:'已入库',rejected:'已驳回',offline:'已下架'};
+const sourceKindLabel={official:'官方信息',experience:'个人信息',unknown:'未确认'};
+const DOC_SOURCE_FILTERS=[['official','官方信息'],['experience','个人信息'],['unknown','未确认'],['','来源未填写']];
+const docAgeOptions=[['全部','全部'],['3','超过 3 个月未更新'],['6','超过 6 个月未更新'],['missing','未填采集日期']];
 const badge=s=>`<span class="tag ${['published','approved'].includes(s)?'green':s==='pending'?'amber':s==='rejected'?'red':''}">${statusLabel[s]||s}</span>`;
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('visible'),3500)}
-function route(){const parts=location.hash.slice(1).split('/');if(parts[0]==='collect'){history.replaceState(null,'','#upload');parts[0]='upload'}return {page:['home','gallery','board','help','mine','chat','upload','team','admin','login'].includes(parts[0])?parts[0]:homePage(),id:parts[1]||'affairs',source:parts[2]==='gallery'?'gallery':''}}
+function route(){const parts=location.hash.slice(1).split('/');if(parts[0]==='collect'){history.replaceState(null,'','#upload');parts[0]='upload'}return {page:['home','gallery','board','help','mine','chat','upload','team','kb','admin','login'].includes(parts[0])?parts[0]:homePage(),id:parts[1]||'affairs',source:parts[2]==='gallery'?'gallery':''}}
 function go(page,id,source){const hash='#'+page+(id?'/'+id:'')+(source?'/'+source:'');if(location.hash===hash)render();else location.hash=hash}
-const titles={home:'校集',gallery:'找助手',board:'互助通达',help:'求助通达',mine:'我的求助',chat:'校园助手',upload:'资料贡献',team:'团队工作台',admin:'审核管理',login:'登录'};
+const titles={home:'校集',gallery:'找助手',board:'互助通达',help:'求助通达',mine:'我的求助',chat:'校园助手',upload:'资料贡献',team:'团队工作台',kb:'知识库审核',admin:'审核管理',login:'登录'};
 function pageTitle(r){
  if(r.page==='chat'){const a=state.agents.find(a=>a.id===r.id&&a.status==='published');return a?a.name:'校园助手'}
  return titles[r.page]||'校集';
@@ -413,8 +418,10 @@ function pageTitle(r){
 function profileSelect(){if(!demoIdentities)return '';return `<select id="profile" aria-label="切换演示身份">${Object.entries(profiles).map(([k,p])=>`<option value="${k}" ${currentProfile===k?'selected':''}>${p.label}</option>`).join('')}</select>`}
 function accountControls(){return account?`<span class="tag blue">${esc(account.displayName||'同学')}</span>`:`<button class="btn small" type="button" data-action="auth-open">登录</button>`}
 function navLinks(page,id,source){
- const items=[['chat','chat','通达AI',false],['board','board','互助通达',false],['help','help','求助通达',false],['mine','file','我的求助',false],['gallery','grid','助手团',true],['upload','upload','资料贡献',true]];
+ const items=[['chat','chat','通达AI',false],['board','board','互助通达',false],['help','help','求助通达',false],['mine','file','我的求助',false],['gallery','grid','助手团',true]];
+ if(isStudent())items.push(['upload','upload','资料贡献',true]);
  if(!isStudent())items.push(['team','team','团队工作台',false]);
+ if(canKbUI())items.push(['kb','book','知识库审核',false]);
  if(isReviewerUI())items.push(['admin','shield','审核管理',false]);
  return items.map(([p,i,l,quiet])=>{
   const extra=isStudent()&&quiet?' quiet':'';
@@ -671,7 +678,7 @@ function shell(content){
  return `<div class="shell${entry?' shell-home':''}${plain?' shell-plain':''}${chrome&&menuOpen?' menu-open':''}${v2?' shell-chat':''}">${chrome?menuButton():''}${aside}<div class="main">${top}<main class="content${v2?' chat-content':''}" id="main-content">${content}</main></div></div>`;
 }
 function heading(eye,title,sub,action=''){return `<div class="page-heading"><div>${eye?`<div class="eyebrow">${eye}</div>`:''}<h1>${title}</h1><p>${sub}</p></div>${action}</div>`}
-function gallery(){const pack=teamPack();const items=state.agents.filter(a=>a.status==='published'&&(category==='全部'||a.category===category)&&(!query||[a.name,a.description,teamName(a.team)].some(v=>v.includes(query))));return `${heading('','你的校园问题，从这里开始',pack?`${esc(pack.home)} 也可以先挑一个已上线助手。`:'挑一个校园助手，直接问就行。',`<button class="btn" data-action="nav" data-page="upload">${icon('plus')}${pack?esc(pack.contribute):'贡献一份资料'}</button>`)}<div class="toolbar"><div class="chips" role="group" aria-label="助手分类">${['全部','校园生活','学习资料','学校事务'].map(c=>`<button class="chip ${category===c?'active':''}" data-action="category" data-value="${c}">${c==='全部'?'全部助手':c}</button>`).join('')}</div><label class="search">${icon('search')}<input id="search" aria-label="搜索助手或团队" placeholder="搜索助手或团队" value="${esc(query)}"></label></div><div class="section-heading"><h2>发现校园助手</h2><span>${items.length} 个已上线助手</span></div><div class="cards">${items.map(a=>`<article class="agent-card"><div class="card-top"><div class="agent-icon ${a.color}">${icon(a.icon)}</div><span class="tag green">已审核上线</span></div><h3>${esc(a.name)}</h3><p>${esc(a.description)}</p><div><span class="tag">${a.category}</span></div><div class="team-line">${icon('team')}${teamName(a.team)}</div><div class="card-foot"><small>${state.docs.filter(d=>d.agent===a.id&&d.status==='approved').length} 份已审核资料</small><button class="btn text small" data-action="chat" data-id="${a.id}" data-source="gallery">开始对话 ${icon('arrow')}</button></div></article>`).join('')}</div>${!items.length?`<div class="empty"><p>${pack?esc(pack.emptySearch):'没有找到相关助手，试试其他分类或关键词。'}</p></div>`:''}<div class="bottom-note"><span>${icon('shield')} 回答仅供参考</span><span>${isStudent()?'重要事项请以学校最新通知为准':'公开资料与演示资料均经审核 · '+aiStatusNote()}</span></div>`}
+function gallery(){const pack=teamPack();const items=state.agents.filter(a=>a.status==='published'&&(category==='全部'||a.category===category)&&(!query||[a.name,a.description,teamName(a.team)].some(v=>v.includes(query))));return `${heading('','你的校园问题，从这里开始',pack?`${esc(pack.home)} 也可以先挑一个已上线助手。`:'挑一个校园助手，直接问就行。',`<button class="btn" data-action="nav" data-page="${isStudent()?'upload':'kb'}">${icon('plus')}${isStudent()?'贡献一份资料':'知识库审核'}</button>`)}<div class="toolbar"><div class="chips" role="group" aria-label="助手分类">${['全部','校园生活','学习资料','学校事务'].map(c=>`<button class="chip ${category===c?'active':''}" data-action="category" data-value="${c}">${c==='全部'?'全部助手':c}</button>`).join('')}</div><label class="search">${icon('search')}<input id="search" aria-label="搜索助手或团队" placeholder="搜索助手或团队" value="${esc(query)}"></label></div><div class="section-heading"><h2>发现校园助手</h2><span>${items.length} 个已上线助手</span></div><div class="cards">${items.map(a=>`<article class="agent-card"><div class="card-top"><div class="agent-icon ${a.color}">${icon(a.icon)}</div><span class="tag green">已审核上线</span></div><h3>${esc(a.name)}</h3><p>${esc(a.description)}</p><div><span class="tag">${a.category}</span></div><div class="team-line">${icon('team')}${teamName(a.team)}</div><div class="card-foot"><small>${state.docs.filter(d=>d.agent===a.id&&d.status==='approved').length} 份已审核资料</small><button class="btn text small" data-action="chat" data-id="${a.id}" data-source="gallery">开始对话 ${icon('arrow')}</button></div></article>`).join('')}</div>${!items.length?`<div class="empty"><p>${pack?esc(pack.emptySearch):'没有找到相关助手，试试其他分类或关键词。'}</p></div>`:''}<div class="bottom-note"><span>${icon('shield')} 回答仅供参考</span><span>${isStudent()?'重要事项请以学校最新通知为准':'公开资料与演示资料均经审核 · '+aiStatusNote()}</span></div>`}
 function shanghaiParts(ms){
  try{
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms)).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
@@ -966,20 +973,58 @@ function boardListSection(){
 }
 function empty(text){return `<div class="empty">${icon('file')}<p>${text}</p></div>`}
 function guard(kind){const admin=kind==='admin';const button=demoIdentities?(admin?'<button class="btn primary" data-action="switch" data-value="admin">切换为管理员</button>':'<button class="btn primary" data-action="switch" data-value="team">切换为校集团队成员</button>'):'<p class="small muted">公开访问不提供演示身份。</p>';const note=demoIdentities?'此处为演示身份切换，不是真实登录认证。':'公开访问不能切换演示身份。';if(admin)return `<div class="panel lock-page"><div class="agent-icon">${icon('lock')}</div><h1>管理员审核空间</h1><p>审核管理仅对管理员演示身份开放。<br>${note}</p>${button}</div>`;return `<div class="panel lock-page"><div class="agent-icon">${icon('lock')}</div><h1>团队创作空间</h1><p>请切换为校集团队成员，统一管理生活、办事和学习助手。<br>${note}</p>${button}</div>`}
-function sourceFields(d={},prefix='source-meta',opts={}){const fields=`<div class="field"><label for="${prefix}-url">原文链接</label><input id="${prefix}-url" name="sourceUrl" type="url" maxlength="2000" value="${esc(d.sourceUrl||'')}" placeholder="粘贴抖音、小红书或官网原文链接"><small>仅保存链接，不会自动读取网页。内容摘要仍需填写并审核。</small></div><div class="form-grid"><div class="field"><label for="${prefix}-published">发布时间</label><input id="${prefix}-published" name="publishedAt" type="date" value="${esc(d.publishedAt||'')}"><small>不知道可留空，不要用今天代替。</small></div><div class="field"><label for="${prefix}-collected">采集日</label><input id="${prefix}-collected" name="collectedAt" type="date" value="${esc(d.collectedAt||'')}"></div></div><div class="field"><label for="${prefix}-kind">内容性质</label><select id="${prefix}-kind" name="sourceKind">${Object.entries({unknown:'未确认',official:'官方通知',experience:'个人体验',merchant:'商家宣传'}).map(([k,v])=>`<option value="${k}" ${(d.sourceKind||'unknown')===k?'selected':''}>${v}</option>`).join('')}</select></div>`;if(!opts.collapsed)return fields;return `<details class="optional-meta"><summary>补充信息（可选）</summary><p class="small muted optional-meta-note">原文链接、发布时间、采集日和内容性质都可以留空。填写后会随资料一起提交。</p>${fields}</details>`}
+function sourceFields(d={},prefix='source-meta',opts={}){const fields=`<div class="field"><label for="${prefix}-url">原文链接</label><input id="${prefix}-url" name="sourceUrl" type="url" maxlength="2000" value="${esc(d.sourceUrl||'')}" placeholder="粘贴抖音、小红书或官网原文链接"><small>仅保存链接，不会自动读取网页。内容摘要仍需填写并审核。</small></div><div class="form-grid"><div class="field"><label for="${prefix}-published">发布时间</label><input id="${prefix}-published" name="publishedAt" type="date" value="${esc(d.publishedAt||'')}"><small>不知道可留空，不要用今天代替。</small></div><div class="field"><label for="${prefix}-collected">采集日</label><input id="${prefix}-collected" name="collectedAt" type="date" value="${esc(d.collectedAt||'')}"></div></div><div class="field"><label for="${prefix}-kind">内容性质</label><select id="${prefix}-kind" name="sourceKind">${Object.entries({unknown:'未确认',official:'官方信息',experience:'个人信息'}).map(([k,v])=>`<option value="${k}" ${(d.sourceKind||'unknown')===k?'selected':''}>${v}</option>`).join('')}</select></div>`;if(!opts.collapsed)return fields;return `<details class="optional-meta"><summary>补充信息（可选）</summary><p class="small muted optional-meta-note">原文链接、发布时间、采集日和内容性质都可以留空。填写后会随资料一起提交。</p>${fields}</details>`}
 function contributeStatus(d){const map={pending:['amber','待审'],approved:['green','通过'],rejected:['red','驳回']};const hit=map[d.status];return hit?`<span class="tag ${hit[0]}">${hit[1]}</span>`:badge(d.status)}
-function sourceDetails(d){return '<p class="small muted">原文发布：'+esc(d.publishedAt||'未填写')+' · 采集：'+esc(d.collectedAt||'未填写')+' · 入库/提交：'+esc(d.date)+'</p><p class="small muted">内容性质：'+esc(({official:'官方通知（提交者标注）',experience:'个人体验',merchant:'商家宣传',unknown:'未确认'})[d.sourceKind]||'未确认')+'</p>'}
+function sourceDetails(d){return '<p class="small muted">原文发布：'+esc(d.publishedAt||'未填写')+' · 采集：'+esc(d.collectedAt||'未填写')+' · 入库/提交：'+esc(d.date)+'</p><p class="small muted">内容性质：'+esc(({official:'官方信息（提交者标注）',experience:'个人信息',unknown:'未确认'})[d.sourceKind]||'未确认')+'</p>'}
+function docDropzone(inputId,noteId){
+ return `<label class="dropzone" for="${inputId}"><span class="dropzone-icon" aria-hidden="true">${icon('upload')}</span><strong class="dropzone-title">点击选择文件，或把文件拖到这里</strong><small class="dropzone-sub">只有 TXT / MD 会自动填入正文；PDF、Word 不会解析。请把摘要粘贴到正文。最大 2 MB。</small><span class="dropzone-file" hidden></span><input id="${inputId}" class="dropzone-input" type="file" accept=".txt,.md,.pdf,.docx" aria-label="选择文件。只有 TXT 和 MD 会自动填入正文"></label><small id="${noteId}">只会保存文件名和文字，不保存原文件。</small>`;
+}
+function markDocFile(input,file){
+ if(input.dataset)input.dataset.fileName=file.name;
+ const zone=typeof input.closest==='function'?input.closest('.dropzone'):null;
+ if(!zone||!zone.classList)return;
+ zone.classList.add('has-file');
+ const title=zone.querySelector&&zone.querySelector('.dropzone-title');
+ if(title)title.textContent='已选择文件，点击这里可以更换';
+ const chip=zone.querySelector&&zone.querySelector('.dropzone-file');
+ if(chip){chip.hidden=false;chip.textContent=file.name}
+}
+async function processDocFile(input,file){
+ input._pickedFile=file;
+ const note=document.getElementById(input.id==='kb-doc-file'?'kb-file-note':'file-note');
+ const ext=file.name.split('.').pop().toLowerCase();
+ if(file.size>2*1024*1024||!['txt','md','pdf','docx'].includes(ext)){input.value='';return toast('请选择 2 MB 以内的 TXT、MD、PDF 或 DOCX 文件。')}
+ const form=typeof input.closest==='function'?input.closest('form'):null;
+ let readText=false;
+ if(['txt','md'].includes(ext)){
+  try{
+   const content=await file.text();
+   if(input.isConnected===false||input._pickedFile!==file)return;
+   if(content.length>20000){input.value='';return toast('文字超过 20,000 字，请截取后提交。')}
+   if(form&&form.elements&&form.elements.content)form.elements.content.value=content;
+   if(note)note.textContent='已读取文字，请检查后提交。本机只保存正文和文件名。';
+   readText=true;
+  }catch{input.value='';toast('文件读取失败，请粘贴文字。');return}
+ }
+ if(!readText&&note)note.textContent='已选择 '+file.name+'。PDF / Word 不会解析，请把摘要粘贴到正文。';
+ markDocFile(input,file);
+ if(input.isConnected!==false&&form&&form.elements&&form.elements.title&&!form.elements.title.value)form.elements.title.value=file.name.replace(/\.[^.]+$/,'').slice(0,80);
+}
+function docFormFileName(form){
+ const input=form&&form.querySelector&&form.querySelector('.dropzone-input');
+ if(!input)return '';
+ return (input.files&&input.files[0]&&input.files[0].name)||(input.dataset&&input.dataset.fileName)||'';
+}
 function upload(){
  const mine=state.docs.filter(d=>d.owner===docOwnerKey()).slice().reverse();
  const agents=state.agents.filter(a=>a.status==='published');
- const pack=teamPack();
  const rows=mine.length?mine.map(d=>{
   const agentName=esc(state.agents.find(a=>a.id===d.agent)?.name||'助手');
   const reason=d.status==='rejected'&&d.reason?`<div class="reason">驳回原因：${esc(d.reason)}</div>`:'';
   const resubmit=d.status==='rejected'?`<button class="btn text small" data-action="edit-doc" data-id="${d.id}">修改并重新提交</button>`:'';
   return `<div class="record"><div><p>${esc(d.title)}</p><small>${esc(d.date)} · ${agentName}</small>${reason}<button class="btn text small" data-action="view-doc" data-id="${d.id}">查看内容</button>${resubmit}</div>${contributeStatus(d)}</div>`;
  }).join(''):empty('还没有提交过资料。');
- return `${heading('','让你的资料，帮助更多同学',pack?pack.uploadSub:'提交一份有用的知识，由管理员审核后加入对应助手。')}<div class="two-col"><section class="panel"><h2>提交资料</h2><p class="muted small" style="margin:7px 0 23px">仅使用公开或虚构内容，不要提交真实个人信息。</p><form id="upload-form"><div class="field"><label for="doc-title">标题 <span class="required">*</span></label><input id="doc-title" name="title" required maxlength="80" placeholder="${pack?esc(pack.uploadPh):'例如：图书馆借阅指南（示例）'}"></div><div class="form-grid"><div class="field"><label for="doc-agent">助手 <span class="required">*</span></label><select id="doc-agent" name="agent" required>${agents.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>${pack?`<small>${esc(pack.contributeHint)}</small>`:''}</div><div class="field"><label for="doc-source">来源 <span class="required">*</span></label><input id="doc-source" name="source" required maxlength="150" placeholder="例如：学校公开通知 / 虚构示例"></div></div><div class="field"><label for="doc-content">正文 <span class="required">*</span></label><div class="dropzone">${icon('upload')}<strong>只有 TXT / MD 会自动填入正文</strong><small>PDF、Word 不会解析。请把摘要粘贴到正文。最大 2 MB。</small><input id="doc-file" type="file" accept=".txt,.md,.pdf,.docx" aria-label="选择文件。只有 TXT 和 MD 会自动填入正文"></div><small id="file-note">只会保存文件名和文字，不保存原文件。</small><textarea id="doc-content" name="content" required maxlength="20000" rows="6" placeholder="填写需要审核的文字。选择 TXT / MD 后会自动填入；PDF / Word 请把摘要粘贴到这里。"></textarea><small>PDF / Word 不会被解析，请自行粘贴摘要。</small></div>${sourceFields({},'source-meta',{collapsed:true})}<label class="check"><input type="checkbox" name="consent" required><span>我确认资料可公开分享，不含敏感信息；审核后允许把相关片段发送至云端 AI。</span></label><button class="btn primary" type="submit">${icon('upload')}提交审核</button></form></section><aside class="stack"><section class="panel"><h2>资料如何成为知识？</h2><ol class="steps"><li><span class="step-no">1</span><div><strong>提交资料</strong><p>选择助手，补充内容与来源。</p></div></li><li><span class="step-no">2</span><div><strong>管理员审核</strong><p>检查内容、来源与分享范围。</p></div></li><li><span class="step-no">3</span><div><strong>通过后入库</strong><p>在本地建立检索片段，供助手查找与引用。</p></div></li></ol></section><section class="panel"><h2>我的提交 <span class="count">${mine.length}</span></h2>${rows}</section></aside></div>`;
+ return `${heading('','让你的资料，帮助更多同学','提交一份有用的知识，由校集团队或管理员审核后加入对应助手。')}<div class="two-col"><section class="panel"><h2>提交资料</h2><p class="muted small" style="margin:7px 0 23px">仅使用公开或虚构内容，不要提交真实个人信息。</p><form id="upload-form"><div class="field"><label for="doc-title">标题 <span class="required">*</span></label><input id="doc-title" name="title" required maxlength="80" placeholder="例如：图书馆借阅指南（示例）"></div><div class="form-grid"><div class="field"><label for="doc-agent">助手 <span class="required">*</span></label><select id="doc-agent" name="agent" required>${agents.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></div><div class="field"><label for="doc-source">来源 <span class="required">*</span></label><input id="doc-source" name="source" required maxlength="150" placeholder="例如：学校公开通知 / 虚构示例"></div></div><div class="field"><label for="doc-content">正文 <span class="required">*</span></label>${docDropzone('doc-file','file-note')}<textarea id="doc-content" name="content" required maxlength="20000" rows="6" placeholder="填写需要审核的文字。选择 TXT / MD 后会自动填入；PDF / Word 请把摘要粘贴到这里。"></textarea><small>PDF / Word 不会被解析，请自行粘贴摘要。</small></div>${sourceFields({},'source-meta',{collapsed:true})}<label class="check"><input type="checkbox" name="consent" required><span>我确认资料可公开分享，不含敏感信息；审核后允许把相关片段发送至云端 AI。</span></label><button class="btn primary" type="submit">${icon('upload')}提交审核</button></form></section><aside class="stack"><section class="panel"><h2>资料如何成为知识？</h2><ol class="steps"><li><span class="step-no">1</span><div><strong>提交资料</strong><p>选择助手，补充内容与来源。</p></div></li><li><span class="step-no">2</span><div><strong>校集团队或管理员审核</strong><p>检查内容、来源与分享范围。</p></div></li><li><span class="step-no">3</span><div><strong>通过后入库</strong><p>在本地建立检索片段，供助手查找与引用。</p></div></li></ol></section><section class="panel"><h2>我的提交 <span class="count">${mine.length}</span></h2>${rows}</section></aside></div>`;
 }
 function teamQuick(pack,agents){
  const domainOrder=['life','affairs','study'];
@@ -995,7 +1040,7 @@ function teamQuick(pack,agents){
  }).join('');
  const drafts=pending.length?`<button class="btn small" data-action="team-tab" data-value="agents">待处理草稿 ${pending.length}</button>`:'';
  const prompts=(pack.prompts||[]).filter(p=>published.some(a=>a.id===p.id)).map(p=>`<button class="btn small" data-action="prefill-chat" data-id="${esc(p.id)}" data-value="${esc(p.q)}">${esc(p.q)}</button>`).join('');
- return `<section class="team-guide"><h2>${esc(pack.guideTitle)}</h2><p class="hint">${esc(pack.guide)}</p><div class="actions team-quick">${open}${drafts}${prompts}<button class="btn primary small" data-action="nav" data-page="upload">${icon('plus')}${esc(pack.contribute)}</button></div><p class="small muted contribute-note">${esc(pack.contributeHint)}</p></section>`;
+ return `<section class="team-guide"><h2>${esc(pack.guideTitle)}</h2><p class="hint">${esc(pack.guide)}</p><div class="actions team-quick">${open}${drafts}${prompts}<button class="btn primary small" data-action="nav" data-page="kb">${icon('plus')}${esc(pack.contribute)}</button></div><p class="small muted contribute-note">${esc(pack.contributeHint)}</p></section>`;
 }
 function team(){
  if(me().role!=='team'&&me().role!=='admin')return guard('team');
@@ -1032,7 +1077,7 @@ function chat(){
    :id==='study'?['平均学分绩点怎么算？','挂科后是补考还是重修？','体育课怎么选？','英语四级和免修怎么申请？']
    :['学生证补办','校园一卡通丢了怎么办？','转专业需要什么条件？','成绩单怎么申请？'])
   :(id==='life'?['通达附近有什么吃的？','学校附近哪里有快递点？','通达周边周末去哪玩？','图书馆几点开放？']:id==='study'?['课程复习怎么安排？']:id==='affairs'?['学生证补办',webReady?'今天扬州天气怎么样？':'帮我制定一周复习计划']:['有哪些相关资料？']);
- const modeLabel={local:'本地引导',ai_general:'一般建议',ai:'AI回答',web:'',web_general:'联网检索，模型未引用',web_retrieval:'联网搜索',map:'地图结果',weather:'天气实况',retrieval:'资料摘录',format_fallback:'按已有资料整理',no_evidence:'资料不足'};
+ const modeLabel={guard:'安全提示',local:'本地引导',ai_general:'一般建议',ai:'AI回答',web:'',web_general:'联网检索，模型未引用',web_retrieval:'联网搜索',map:'地图结果',weather:'天气实况',retrieval:'资料摘录',format_fallback:'按已有资料整理',no_evidence:'资料不足'};
  const modeTag=m=>{const label=m.mode in modeLabel?modeLabel[m.mode]:'历史回答';return label?'<small>'+esc(label)+'</small>':''};
  const askPlaceholder=knowledgeOnly
   ?(id==='study'?'输入具体问题，例如：平均学分绩点怎么算？':id==='life'?'输入具体问题，例如：图书馆几点开放？':'输入具体问题，例如：校园一卡通丢了怎么办？')
@@ -1156,7 +1201,7 @@ function chatV2Page(a,{source,scopeKey,prefill,webReady,webFirst,docs,messages,s
   :messages.length||waiting
   ?'<div class="messages chat-thread" id="messages" role="log" aria-label="对话记录" data-scope="'+esc(conversationScopeToken(scopeKey))+'">'+messages.map((m,i)=>m.role==='user'?say(m.text):ask(m,i===0||messages[i-1].role==='user')).join('')+(waiting?say(pendingChat.question)+'<div class="message assistant"><span class="mini-avatar" aria-hidden="true">'+icon(a.icon)+'</span><div class="bubble rich" id="chat-stream-bubble">'+(pendingChat.streamText?streamBubbleMarkup():'<p class="chat-typing" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>'+(knowledgeOnly?'正在查本地资料…':ai.ready?(webFirst?'正在联网检索…':'正在查资料或联网检索…'):'正在查找已有资料…')+'</p>')+'</div></div>':'')+'</div>'
   :'<div class="chat-welcome"><div class="chat-welcome-inner"><h1 class="chat-greeting">你好，有什么可以帮你？</h1><p class="chat-sub">'+esc(a.description||'')+'</p><div class="chat-recommend"><p class="chat-recommend-title">为你推荐</p><div class="suggestions">'+suggestions.map(suggest).join('')+'</div></div></div></div>';
- return '<div class="chat-layout solo chat-v2-layout"><section class="chat-v2 has-history'+(historyCollapsed?' history-collapsed':'')+'">'+history+'<div class="chat-main"><button type="button" class="chat-history-expand" data-action="conversation-expand-history" aria-label="展开对话历史" title="展开对话历史">'+icon('panelExpand')+'</button>'+head+'<div class="chat-body">'+body+'</div><div class="composer chat-composer"><div class="chat-column">'+(messages.length&&!waiting&&!loading?'<div class="suggestions chat-followups">'+suggestions.map(suggest).join('')+'</div>':'')+(chatErrors[errorKey]?'<div class="reason" role="alert">'+esc(chatErrors[errorKey])+'（没有生成成功回答，可重试）</div>':'')+'<form id="chat-form"><div class="composer-box"><textarea name="question" aria-label="输入问题" placeholder="'+esc(askPlaceholder||'例如：校园一卡通丢了怎么办？')+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><div class="composer-actions"><span class="composer-hint">'+hint+'</span><button class="composer-send" type="submit" aria-label="发送">'+icon('arrow')+'</button></div></div></form><p class="composer-tip">回答仅供参考，重要事项请以学校最新通知为准；追问会结合当前对话理解。'+(me().role==='admin'?'Enter 发送，Shift + Enter 换行。':'')+'</p></div></div></div></section></div>';
+ return '<div class="chat-layout solo chat-v2-layout"><section class="chat-v2 has-history'+(historyCollapsed?' history-collapsed':'')+'">'+history+'<div class="chat-main"><button type="button" class="chat-history-expand" data-action="conversation-expand-history" aria-label="展开对话历史" title="展开对话历史">'+icon('panelExpand')+'</button>'+head+'<div class="chat-body">'+body+'</div><div class="composer chat-composer"><div class="chat-column">'+(chatErrors[errorKey]?'<div class="reason" role="alert">'+esc(chatErrors[errorKey])+'（没有生成成功回答，可重试）</div>':'')+'<form id="chat-form"><div class="composer-box"><textarea name="question" aria-label="输入问题" placeholder="'+esc(askPlaceholder||'例如：校园一卡通丢了怎么办？')+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><div class="composer-actions"><span class="composer-hint">'+hint+'</span><button class="composer-send" type="submit" aria-label="发送">'+icon('arrow')+'</button></div></div></form><p class="composer-tip">回答仅供参考，重要事项请以学校最新通知为准；追问会结合当前对话理解。'+(me().role==='admin'?'Enter 发送，Shift + Enter 换行。':'')+'</p></div></div></div></section></div>';
 }
 function adminUsersPanel(){
  const users=Array.isArray(state.users)?state.users:[];
@@ -1165,7 +1210,130 @@ function adminUsersPanel(){
  const rows=users.map(u=>'<article class="record"><div><p><strong>'+esc(u.displayName||'同学')+'</strong> · '+esc(u.username||u.studentId)+' <span class="tag blue">'+esc(roleLabel[u.role]||u.role)+'</span> <span class="tag '+(u.status===1?'green':u.status===2?'red':'amber')+'">'+esc(userStatus[u.status]||u.status)+'</span></p><small>'+(u.mustChangePwd?'等待首次改密':'密码已设置')+' · 创建于 '+esc(String(u.createdAt||'').slice(0,10))+'</small></div><div class="actions">'+(u.status===2?'<button class="btn small" data-action="admin-user-status" data-id="'+esc(u.studentId)+'" data-status="1">启用</button>':'<button class="btn danger small" data-action="admin-user-status" data-id="'+esc(u.studentId)+'" data-status="2">禁用</button>')+'<button class="btn small" data-action="admin-user-reset" data-id="'+esc(u.studentId)+'">重置密码</button><select data-action="admin-user-role" data-id="'+esc(u.studentId)+'" aria-label="修改角色">'+['user','reviewer','super_admin'].map(r=>'<option value="'+r+'" '+(u.role===r?'selected':'')+'>'+roleLabel[r]+'</option>').join('')+'</select></div></article>').join('');
  return '<section class="panel" id="admin-users"><h2>账号管理 <span class="count">'+users.length+'</span></h2><p class="small muted">管理员发放账号。初始密码只显示一次，首次登录必须改密；禁用后旧会话立即失效。</p><form id="admin-user-form"><div class="form-grid"><div class="field"><label for="admin-user-name">登录账号</label><input id="admin-user-name" name="username" minlength="3" maxlength="20" placeholder="3—20 位字母/数字/_.-"></div><div class="field"><label for="admin-user-sid">学号（可选）</label><input id="admin-user-sid" name="studentId" pattern="\\d{8}" maxlength="8" placeholder="8 位数字"></div><div class="field"><label for="admin-user-nick">昵称</label><input id="admin-user-nick" name="displayName" maxlength="20" placeholder="不填自动生成"></div><div class="field"><label for="admin-user-role">角色</label><select id="admin-user-role" name="role"><option value="user">使用者</option><option value="reviewer">审核员</option><option value="super_admin">超级管理员</option></select></div><div class="field"><label for="admin-user-pass">初始密码</label><input id="admin-user-pass" name="password" type="text" minlength="8" maxlength="72" placeholder="留空自动生成"></div></div><button class="btn primary" type="submit">创建账号</button></form><div id="admin-user-result" class="small muted"></div><div class="stack" style="margin-top:14px">'+(rows||'<p class="small muted">还没有账号。</p>')+'</div><details class="admin-import-fold"><summary>CSV 批量导入</summary><p class="small muted fold-note">每行：登录账号,昵称,初始密码,角色（user/reviewer/super_admin）。密码留空会自动生成。</p><textarea id="admin-import-csv" rows="4" placeholder="zhangsan,张三,,user"></textarea><div class="actions"><button class="btn small" type="button" data-action="admin-import">导入账号</button></div></details></section>';
 }
-function admin(){if(!isReviewerUI())return guard('admin');const docs=state.docs.filter(d=>d.status==='pending');const agents=state.agents.filter(a=>a.status==='pending');const queue=reviewTab==='agents'?'agents':'docs';const reports=state.boardReports||[];const pendingListings=state.boardPendingListings||[];const pendingListingBody=pendingListings.length?pendingListings.map(l=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(l.type)+'</h3><span class="tag amber">待审核</span></div>'+listingThumb(l)+'<p>'+esc(l.description)+'</p><p class="small muted">发布者：'+esc(l.ownerName||'—')+' · '+esc(l.windowText||'')+' · 联系方式：'+esc(l.contact||'—')+'</p><div class="actions"><button class="btn primary small" data-action="board-approve-listing" data-id="'+esc(l.id)+'">通过上线</button><button class="btn danger small" data-action="board-reject-listing" data-id="'+esc(l.id)+'">驳回</button></div></article>').join(''):'<p class="small muted">暂无待审核的互助登记。</p>';const reportBody=reports.length?reports.map(r=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(r.listing?.display||'登记已不存在')+'</h3><span class="tag amber">待处理</span></div><p>举报原因：'+esc(r.reason)+'</p><p class="small muted">登记说明：'+esc(r.listing?.description||'（已不存在）')+'</p><p class="small muted">发布者：'+esc(r.listing?.ownerName||'—')+' · 举报人：'+esc(r.reporter?.displayName||'同学')+' · '+esc(String(r.createdAt||'').replace('T',' ').slice(0,16))+'</p><div class="actions"><button class="btn danger small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="take_down">下架登记</button><button class="btn small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="dismiss">忽略举报</button></div></article>').join(''):'<p class="small muted">暂无待处理举报。</p>';const pendingPanel=(boardReviewMode||pendingListings.length)?'<section class="panel"><h2>互助登记审核 <span class="count">'+pendingListings.length+'</span></h2>'+pendingListingBody+'</section>':'';const activeListings=state.boardActiveListings||[];const activeListingBody=activeListings.length?activeListings.map(l=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(l.display||l.type||'互助登记')+'</h3>'+(l.resolution==='solved'?'<span class="tag green">已解决</span>':'<span class="tag green">已生效</span>')+'</div>'+listingThumb(l)+(listingDescription(l)?'<p>'+esc(listingDescription(l))+'</p>':'')+'<p class="small muted">发布者：'+esc(l.ownerName||'—')+' · '+esc(l.type||'')+' · '+esc(l.windowText||'')+' · 联系方式：'+esc(l.contact||'—')+'</p><div class="actions"><button class="btn danger small" data-action="board-admin-takedown" data-id="'+esc(l.id)+'">主动下架</button></div></article>').join(''):'<p class="small muted">暂无已生效的互助登记。</p>';const activePanel='<section class="panel"><h2>已生效与已解决互助登记 <span class="count">'+activeListings.length+'</span></h2><p class="small muted fold-note">没有待处理举报时也可以主动下架。确认后不再出现在有效列表和匹配里；已解决登记排在后面。</p>'+activeListingBody+'</section>';const published=[...state.docs.filter(d=>d.status==='approved'||d.status==='offline').map(d=>({kind:'doc',data:d})),...state.agents.filter(a=>a.status==='published'||a.status==='offline').map(a=>({kind:'agent',data:a}))];const pendingBody=queue==='docs'?(docs.length?docs.map(d=>`<article class="review-card"><div class="review-card-head"><h3>${esc(d.title)}</h3>${badge(d.status)}</div><p>提交人：${profiles[d.owner]?.name||'演示用户'} · ${d.date}</p><p>目标助手：${esc(state.agents.find(a=>a.id===d.agent)?.name||'已不可用')}</p><p>来源：${esc(d.source)}</p><div class="actions"><button class="btn small" data-action="view-doc" data-id="${d.id}">查看内容并审核 ${icon('arrow')}</button></div></article>`).join(''):empty('资料已处理完，暂无待审核内容。')):(agents.length?agents.map(a=>`<article class="review-card"><div class="review-card-head"><h3>${esc(a.name)}</h3>${badge(a.status)}</div><p>${teamName(a.team)} · ${a.category}</p><p>${esc(a.description)}</p><div class="actions"><button class="btn small" data-action="review-agent" data-id="${a.id}">查看配置并审核 ${icon('arrow')}</button></div></article>`).join(''):empty('暂无待审核的 Agent。'));const publishedBody=published.length?published.map(({kind,data:d})=>`<div class="record"><div><p>${esc(d.title||d.name)}</p><small>${kind==='doc'?'资料':'Agent'} · ${statusLabel[d.status]}</small></div>${d.status==='offline'?`<button class="btn small" data-action="online" data-kind="${kind}" data-id="${d.id}">重新上架</button>`:`<button class="btn danger small" data-action="offline" data-kind="${kind}" data-id="${d.id}">下架</button>`}</div>`).join(''):'<p class="small muted fold-note">暂无已发布或已下架内容。</p>';const auditBody=state.audit.length?state.audit.slice().reverse().slice(0,8).map(a=>`<div class="audit-line"><strong>${esc(a.action)}</strong> · ${esc(a.title)}${a.reason?`<br>原因：${esc(a.reason)}`:''}<br>${esc(a.time)}</div>`).join(''):'<p class="small muted" style="margin-top:15px">操作完成后会记录在这里。</p>';return `${heading('','审核管理','先处理待审资料和 Agent。已发布内容默认收起，下架前会再确认。')}${isSuperAdminUI()?adminUsersPanel():''}<div class="stats"><div class="stat"><span>待审核资料</span><strong>${docs.length}</strong></div><div class="stat"><span>待上线 Agent</span><strong>${agents.length}</strong></div><div class="stat"><span>本次审核记录</span><strong>${state.audit.length}</strong></div></div><div class="two-col"><section class="panel"><div class="review-tabs" role="group" aria-label="待审队列"><button data-action="review-tab" data-value="docs" class="${queue==='docs'?'active':''}">待审资料 <span class="count">${docs.length}</span></button><button data-action="review-tab" data-value="agents" class="${queue==='agents'?'active':''}">待审 Agent <span class="count">${agents.length}</span></button></div>${pendingBody}<details class="published-fold"><summary>查看已发布（${published.length}）</summary><p class="small muted fold-note">已入库资料和已上线 Agent 收在这里。下架会先确认，确认后不再参与检索。</p>${publishedBody}</details></section><aside class="stack"><section class="panel"><h2>审核要点</h2><ul class="info-list"><li>内容是否适合目标助手？</li><li>来源是否清楚，是否有分享权限？</li><li>是否包含个人信息或过期内容？</li><li>通过和驳回都要填写原因，原因会写入审核记录。</li></ul><div class="inline-notice">这里演示的是人工审核流程，不代表已经通过真实安全审查。</div></section>${pendingPanel}${activePanel}<section class="panel"><h2>互助举报 <span class="count">${reports.length}</span></h2>${reportBody}</section><section class="panel"><h2>最近操作</h2>${auditBody}</section></aside></div>`}
+function admin(){
+ if(!isReviewerUI())return guard('admin');
+ const agents=state.agents.filter(a=>a.status==='pending');
+ const reports=state.boardReports||[];
+ const pendingListings=state.boardPendingListings||[];
+ const pendingListingBody=pendingListings.length?pendingListings.map(l=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(l.type)+'</h3><span class="tag amber">待审核</span></div>'+listingThumb(l)+'<p>'+esc(l.description)+'</p><p class="small muted">发布者：'+esc(l.ownerName||'—')+' · '+esc(l.windowText||'')+' · 联系方式：'+esc(l.contact||'—')+'</p><div class="actions"><button class="btn primary small" data-action="board-approve-listing" data-id="'+esc(l.id)+'">通过上线</button><button class="btn danger small" data-action="board-reject-listing" data-id="'+esc(l.id)+'">驳回</button></div></article>').join(''):'<p class="small muted">暂无待审核的互助登记。</p>';
+ const reportBody=reports.length?reports.map(r=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(r.listing?.display||'登记已不存在')+'</h3><span class="tag amber">待处理</span></div><p>举报原因：'+esc(r.reason)+'</p><p class="small muted">登记说明：'+esc(r.listing?.description||'（已不存在）')+'</p><p class="small muted">发布者：'+esc(r.listing?.ownerName||'—')+' · 举报人：'+esc(r.reporter?.displayName||'同学')+' · '+esc(String(r.createdAt||'').replace('T',' ').slice(0,16))+'</p><div class="actions"><button class="btn danger small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="take_down">下架登记</button><button class="btn small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="dismiss">忽略举报</button></div></article>').join(''):'<p class="small muted">暂无待处理举报。</p>';
+ const pendingPanel=(boardReviewMode||pendingListings.length)?'<section class="panel"><h2>互助登记审核 <span class="count">'+pendingListings.length+'</span></h2>'+pendingListingBody+'</section>':'';
+ const activeListings=state.boardActiveListings||[];
+ const activeListingBody=activeListings.length?activeListings.map(l=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(l.display||l.type||'互助登记')+'</h3>'+(l.resolution==='solved'?'<span class="tag green">已解决</span>':'<span class="tag green">已生效</span>')+'</div>'+listingThumb(l)+(listingDescription(l)?'<p>'+esc(listingDescription(l))+'</p>':'')+'<p class="small muted">发布者：'+esc(l.ownerName||'—')+' · '+esc(l.type||'')+' · '+esc(l.windowText||'')+' · 联系方式：'+esc(l.contact||'—')+'</p><div class="actions"><button class="btn danger small" data-action="board-admin-takedown" data-id="'+esc(l.id)+'">主动下架</button></div></article>').join(''):'<p class="small muted">暂无已生效的互助登记。</p>';
+ const activePanel='<section class="panel"><h2>已生效与已解决互助登记 <span class="count">'+activeListings.length+'</span></h2><p class="small muted fold-note">没有待处理举报时也可以主动下架。确认后不再出现在有效列表和匹配里；已解决登记排在后面。</p>'+activeListingBody+'</section>';
+ const pendingBody=agents.length?agents.map(a=>`<article class="review-card"><div class="review-card-head"><h3>${esc(a.name)}</h3>${badge(a.status)}</div><p>${teamName(a.team)} · ${a.category}</p><p>${esc(a.description)}</p><div class="actions"><button class="btn small" data-action="review-agent" data-id="${a.id}">查看配置并审核 ${icon('arrow')}</button></div></article>`).join(''):empty('暂无待审核的 Agent。');
+ const publishedAgents=state.agents.filter(a=>a.status==='published'||a.status==='offline');
+ const publishedBody=publishedAgents.length?publishedAgents.map(a=>`<div class="record"><div><p>${esc(a.name)}</p><small>Agent · ${statusLabel[a.status]}</small></div>${a.status==='offline'?`<button class="btn small" data-action="online" data-kind="agent" data-id="${a.id}">重新上架</button>`:`<button class="btn danger small" data-action="offline" data-kind="agent" data-id="${a.id}">下架</button>`}</div>`).join(''):'<p class="small muted fold-note">暂无已上线或已下架的 Agent。</p>';
+ return `${heading('','审核管理','处理待上线 Agent、互助登记和举报；资料审核已移到「知识库审核」。')}${isSuperAdminUI()?adminUsersPanel():''}<div class="stats"><div class="stat"><span>待上线 Agent</span><strong>${agents.length}</strong></div><div class="stat"><span>待审核互助登记</span><strong>${pendingListings.length}</strong></div><div class="stat"><span>待处理举报</span><strong>${reports.length}</strong></div></div><div class="two-col"><section class="panel"><div class="review-tabs" role="group" aria-label="待上线队列"><button data-action="review-tab" data-value="agents" class="active">待审 Agent <span class="count">${agents.length}</span></button></div>${pendingBody}<details class="published-fold"${publishedFoldOpen?' open':''}><summary>查看已上线 Agent（${publishedAgents.length}）</summary><p class="small muted fold-note">已上线和已下架的 Agent 收在这里。下架会先确认，确认后不再出现在广场。</p>${publishedBody}</details></section><aside class="stack">${pendingPanel}${activePanel}<section class="panel"><h2>互助举报 <span class="count">${reports.length}</span></h2>${reportBody}</section></aside></div>`;
+}
+const kbTabDefs=[['pending','待审核'],['approved','已入库'],['rejected','已驳回'],['offline','已下架'],['trash','回收站']];
+const KB_DOC_AUDIT_ACTIONS=new Set(['资料入库','驳回','修改资料','下架','重新上架','删除','恢复','彻底删除']);
+function kbCategories(){return state.docCategories&&typeof state.docCategories==='object'?state.docCategories:{}}
+function kbCategoryList(agent){
+ const all=kbCategories();
+ if(agent&&agent!=='全部')return Array.isArray(all[agent])?all[agent]:[];
+ const ids=[...new Set([...(state.agents||[]).map(a=>a.id),...Object.keys(all)])];
+ return [...new Set(ids.flatMap(id=>Array.isArray(all[id])?all[id]:[]))];
+}
+function kbTrashList(){return Array.isArray(state.trash)?state.trash:[]}
+function kbDocStatusCounts(){
+ const list=state.docs||[];
+ return {pending:list.filter(d=>d.status==='pending').length,approved:list.filter(d=>d.status==='approved').length,rejected:list.filter(d=>d.status==='rejected').length,offline:list.filter(d=>d.status==='offline').length,trash:kbTrashList().length};
+}
+function kbFilterDocs(tab,applySource,ignoreCategory){
+ const sourceList=tab==='trash'?kbTrashList():(state.docs||[]).filter(d=>d.status===tab);
+ const monthsAgo=n=>{const d=new Date();d.setMonth(d.getMonth()-n);return d};
+ return sourceList.filter(d=>{
+  if(kbAgentFilter!=='全部'&&d.agent!==kbAgentFilter)return false;
+  if(!ignoreCategory){
+   if(kbCategoryFilter==='__none__'){if(d.category)return false}
+   else if(kbCategoryFilter!=='全部'&&d.category!==kbCategoryFilter)return false;
+  }
+  if(kbQuery&&!String(d.title||'').toLowerCase().includes(kbQuery.toLowerCase()))return false;
+  if(applySource){
+   if(docSourceFilter!=='全部'&&(d.sourceKind||'')!==docSourceFilter)return false;
+   if(docAgeFilter==='missing'){if(d.collectedAt)return false}
+   else if(docAgeFilter!=='全部'){if(!d.collectedAt)return true;if(new Date(d.collectedAt+'T00:00:00')<monthsAgo(Number(docAgeFilter)))return true;return false}
+  }
+  return true;
+ });
+}
+function kbCard(d,tab){
+ const agentName=esc((state.agents||[]).find(a=>a.id===d.agent)?.name||'已不可用');
+ const category=esc(d.category||'未分类');
+ const preview=esc(String(d.content||'').replace(/\s+/g,' ').slice(0,88));
+ const statusLine=tab==='trash'?`<span class="tag amber">回收站</span> <span class="small muted">删除前：${esc(statusLabel[d.deletedFrom]||'已入库')}</span>`:badge(d.status);
+ const actions=[`<button class="btn small" data-action="view-doc" data-id="${d.id}">${tab==='pending'?'查看内容并审核':'查看内容'}</button>`];
+ if(tab!=='trash')actions.push(`<button class="btn small" data-action="kb-edit" data-id="${d.id}">修改</button>`);
+ if(tab==='approved')actions.push(`<button class="btn danger small" data-action="offline" data-kind="doc" data-id="${d.id}">下架</button>`);
+ if(tab==='offline')actions.push(`<button class="btn small" data-action="online" data-kind="doc" data-id="${d.id}">重新上架</button>`);
+ if(tab==='trash')actions.push(`<button class="btn small" data-action="kb-restore" data-id="${d.id}">恢复</button>`,`<button class="btn danger small" data-action="kb-purge" data-id="${d.id}">彻底删除</button>`);
+ else actions.push(`<button class="btn danger small" data-action="kb-delete" data-id="${d.id}">删除</button>`);
+ return `<article class="review-card kb-card" data-doc-id="${esc(d.id)}"><div class="review-card-head"><h3>${esc(d.title)}</h3>${statusLine}</div><p class="kb-meta"><span class="tag">${category}</span> 提交人：${esc(d.ownerKind||'—')} · 提交：${esc(d.date||'—')} · 来源类型：${esc(sourceKindLabel[d.sourceKind]||'来源未填写')} · 采集：${esc(d.collectedAt||'未填写')}</p><p class="small muted">目标助手：${agentName} · 来源：${esc(d.source||'—')}</p><p class="small muted kb-preview">${preview}</p><div class="actions">${actions.join('')}</div></article>`;
+}
+function kbPage(){
+ if(!canKbUI())return '<div class="panel lock-page"><div class="agent-icon">'+icon('lock')+'</div><h1>知识库审核</h1><p>仅校集团队和平台管理员可以使用。</p></div>';
+ const tab=kbTabDefs.some(t=>t[0]===kbTab)?kbTab:'pending';
+ const counts=kbDocStatusCounts();
+ const agents=(state.agents||[]).filter(a=>a.id==='life'||a.id==='study'||a.id==='affairs'||a.status==='published');
+ const chips=[['全部','全部'],...agents.map(a=>[a.id,a.name])];
+ const catNames=kbCategoryList(kbAgentFilter);
+ const flatDocs=kbFilterDocs(tab,false,true);
+ const catCount=name=>flatDocs.filter(d=>name==='__none__'?!d.category:d.category===name).length;
+ const docs=kbFilterDocs(tab,tab==='approved');
+ const sourceActive=docSourceFilter!=='全部'||docAgeFilter!=='全部';
+ const emptyText=tab==='trash'?'回收站是空的。':tab==='pending'?'资料已处理完，暂无待审核内容。':sourceActive?'没有符合筛选条件的资料。':'暂无符合条件的资料。';
+ const listBody=docs.length?docs.map(d=>kbCard(d,tab)).join(''):empty(emptyText);
+ const filters=tab==='approved'?`<div class="kb-filters"><p class="small muted">${sourceActive?`符合筛选 ${docs.length} 条`:'筛选资料：按来源类型，或按采集日期找出需要复核的资料。'}</p><div class="review-tabs" role="group" aria-label="按来源类型筛选资料">${[['全部','全部'],...DOC_SOURCE_FILTERS].map(([value,label])=>`<button data-action="doc-filter" data-kind="source" data-value="${value}" class="${docSourceFilter===value?'active':''}">${label}</button>`).join('')}</div><div class="review-tabs" role="group" aria-label="按采集日期筛选资料">${docAgeOptions.map(([value,label])=>`<button data-action="doc-filter" data-kind="age" data-value="${value}" class="${docAgeFilter===value?'active':''}">${label}</button>`).join('')}</div></div>`:'';
+ const docAudit=Array.isArray(state.docAudit)?state.docAudit:Array.isArray(state.audit)?state.audit.filter(a=>a&&KB_DOC_AUDIT_ACTIONS.has(a.action)&&a.kind!=='agent'):[];
+ const audit=docAudit.slice().reverse().slice(0,8);
+ const auditBody=audit.length?audit.map(a=>`<div class="audit-line"><strong>${esc(a.action)}</strong> · ${esc(a.title)}${a.reason?`<br>原因：${esc(a.reason)}`:''}<br>${esc(a.time)}</div>`).join(''):'<p class="small muted" style="margin-top:15px">资料的操作记录会显示在这里。</p>';
+ return `${heading('','知识库审核','查看、分类、上传、审核和整理知识库里的全部资料；修改、删除会直接影响助手的回答。',`<button class="btn primary" data-action="kb-upload">${icon('plus')}上传资料</button>`)}<div class="stats kb-stats"><div class="stat"><span>待审核</span><strong>${counts.pending}</strong></div><div class="stat"><span>已入库</span><strong>${counts.approved}</strong></div><div class="stat"><span>已驳回</span><strong>${counts.rejected}</strong></div><div class="stat"><span>已下架</span><strong>${counts.offline}</strong></div><div class="stat"><span>回收站</span><strong>${counts.trash}</strong></div></div><div class="two-col"><section class="panel"><div class="kb-toolbar"><div class="kb-filter-row"><span class="small muted">所属助手</span><div class="review-tabs" role="group" aria-label="按所属助手筛选">${chips.map(([value,label])=>`<button data-action="kb-agent" data-value="${esc(value)}" class="${kbAgentFilter===value?'active':''}">${esc(label)}</button>`).join('')}</div></div><div class="kb-filter-row"><span class="small muted">主题分类</span><div class="review-tabs" role="group" aria-label="按主题分类筛选"><button data-action="kb-category" data-value="全部" class="${kbCategoryFilter==='全部'?'active':''}">全部</button>${catNames.map(name=>`<button data-action="kb-category" data-value="${esc(name)}" class="${kbCategoryFilter===name?'active':''}">${esc(name)} ${catCount(name)}</button>`).join('')}<button data-action="kb-category" data-value="__none__" class="${kbCategoryFilter==='__none__'?'active':''}">未分类 ${catCount('__none__')}</button></div><button class="btn small" data-action="kb-categories">管理分类</button></div><label class="search kb-search">${icon('search')}<input id="kb-search" aria-label="搜索资料标题" placeholder="输入标题中的关键词" value="${esc(kbQuery)}"></label></div><div class="review-tabs" role="group" aria-label="资料状态">${kbTabDefs.map(([value,label])=>`<button data-action="kb-tab" data-value="${value}" class="${tab===value?'active':''}">${label} <span class="count">${counts[value]}</span></button>`).join('')}</div>${filters}${listBody}</section><aside class="stack"><section class="panel"><h2>审核要点</h2><ul class="info-list"><li>对照《知识库管理手册》的入库标准：一条只回答一个问题，正文 500 字以内。</li><li>来源是否清楚，是否有分享权限？</li><li>是否包含个人信息或过期内容？</li><li>通过、驳回和修改都要填写原因，原因会写入最近操作。</li><li>修改、下架、删除会直接影响助手的回答，操作前先核对来源。</li></ul><div class="inline-notice">这里演示的是人工审核流程，不代表已经通过真实安全审查。</div></section><section class="panel"><h2>最近操作</h2>${auditBody}</section></aside></div>`;
+}
+function kbCategoryOptions(agent,selected){
+ return `<option value="">未分类</option>`+kbCategoryList(agent).map(name=>`<option value="${esc(name)}" ${selected===name?'selected':''}>${esc(name)}</option>`).join('');
+}
+function kbUploadModal(){
+ if(!canKbUI())return;
+ const agents=(state.agents||[]).filter(a=>a.status==='published');
+ const first=agents[0]?.id||'';
+ modal('上传资料',`<form id="kb-upload-form"><div class="field"><label for="kb-upload-title">标题 <span class="required">*</span></label><input id="kb-upload-title" name="title" required maxlength="80" placeholder="例如：图书馆借阅指南"></div><div class="form-grid"><div class="field"><label for="kb-upload-agent">助手 <span class="required">*</span></label><select id="kb-upload-agent" name="agent" required data-kb-agent-select>${agents.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></div><div class="field"><label for="kb-upload-category">分类</label><select id="kb-upload-category" name="category">${kbCategoryOptions(first,'')}</select></div></div><div class="field"><label for="kb-upload-source">来源 <span class="required">*</span></label><input id="kb-upload-source" name="source" required maxlength="150" placeholder="例如：学校公开通知"></div><div class="field"><label for="kb-upload-content">正文 <span class="required">*</span></label>${docDropzone('kb-doc-file','kb-file-note')}<textarea id="kb-upload-content" name="content" required maxlength="20000" rows="6" placeholder="填写需要审核的文字。选择 TXT / MD 后会自动填入；PDF / Word 请把摘要粘贴到这里。"></textarea><small>PDF / Word 不会被解析，请自行粘贴摘要。</small></div>${sourceFields({},'kb-upload-meta',{collapsed:true})}<div class="field"><label for="kb-upload-mode">入库方式</label><select id="kb-upload-mode" name="mode"><option value="pending">提交到待审核（默认）</option><option value="direct">直接入库</option></select><small>选「直接入库」会跳过待审核，资料立刻可以被助手检索到，并记入最近操作。</small></div><label class="check"><input type="checkbox" name="consent" required><span>我确认资料可公开分享，不含敏感信息；入库后允许把相关片段发送至云端 AI。</span></label><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn primary" type="submit">${icon('upload')}上传</button></div></form>`);
+}
+function kbEditModal(id){
+ if(!canKbUI())return;
+ const d=(state.docs||[]).find(d=>d.id===id);if(!d)return toast('只能修改尚未删除的资料，回收站里的资料请先恢复。');
+ const agents=(state.agents||[]).filter(a=>a.status==='published'||a.id===d.agent);
+ modal('修改资料',`<form id="kb-edit-form" data-id="${esc(d.id)}"><div class="field"><label for="kb-edit-title">资料标题 <span class="required">*</span></label><input id="kb-edit-title" name="title" required maxlength="80" value="${esc(d.title||'')}"></div><div class="form-grid"><div class="field"><label for="kb-edit-agent">所属助手 <span class="required">*</span></label><select id="kb-edit-agent" name="agent" required data-kb-agent-select>${agents.map(a=>`<option value="${a.id}" ${a.id===d.agent?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div><div class="field"><label for="kb-edit-category">分类</label><select id="kb-edit-category" name="category">${kbCategoryOptions(d.agent,d.category||'')}</select></div></div><div class="field"><label for="kb-edit-source">资料来源 <span class="required">*</span></label><input id="kb-edit-source" name="source" required maxlength="150" value="${esc(d.source||'')}"></div>${sourceFields(d,'kb-edit-meta')}<div class="field"><label for="kb-edit-content">资料内容 <span class="required">*</span></label><textarea id="kb-edit-content" name="content" required maxlength="20000" rows="6">${esc(d.content||'')}</textarea></div><div class="field"><label for="kb-edit-reason">修改原因（选填）</label><input id="kb-edit-reason" name="reason" maxlength="300" placeholder="选填，例如：更新了 2026 年的开放时间"><small>可以不填。填写后会写入最近操作和修改历史；修改前的内容会保留，最多保留最近 5 次。</small></div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn primary" type="submit">保存修改</button></div></form>`);
+}
+function kbDeleteModal(id){
+ if(!canKbUI())return;
+ const d=(state.docs||[]).find(d=>d.id===id);if(!d)return;
+ modal('删除资料',`<p>确认删除「${esc(d.title)}」？</p><p class="small muted">删除后，这条资料会进入回收站，不再出现在各个列表中，助手也检索不到；引用过它的历史对话会一并清除。之后可以在「回收站」里恢复。</p><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn danger" type="button" data-action="confirm-kb-delete" data-id="${esc(d.id)}">确认删除</button></div>`);
+}
+function kbPurgeModal(id){
+ if(!canKbUI())return;
+ const d=kbTrashList().find(d=>d.id===id);if(!d)return;
+ modal('彻底删除资料',`<p>确认彻底删除「${esc(d.title)}」？</p><p class="small muted">彻底删除后，这条资料会从知识库文件中移除，无法恢复。</p><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn danger" type="button" data-action="confirm-kb-purge" data-id="${esc(d.id)}">确认彻底删除</button></div>`);
+}
+function kbCategoryModal(){
+ if(!canKbUI())return;
+ const agents=(state.agents||[]).filter(a=>a.id==='life'||a.id==='study'||a.id==='affairs'||a.status==='published');
+ const all=kbCategories();
+ const section=agents.map(a=>{
+  const list=Array.isArray(all[a.id])?all[a.id]:[];
+  const rows=list.length?list.map(name=>`<div class="kb-cat-row"><span>${esc(name)}</span><span class="actions"><button class="btn text small" type="button" data-action="kb-cat-rename" data-agent="${esc(a.id)}" data-name="${esc(name)}">改名</button><button class="btn text small" type="button" data-action="kb-cat-remove" data-agent="${esc(a.id)}" data-name="${esc(name)}">删除</button></span></div>`).join(''):'<p class="small muted">还没有分类。</p>';
+  return `<section class="kb-cat-panel"><h3>${esc(a.name)}</h3>${rows}<div class="kb-cat-add"><input id="kb-cat-new-${esc(a.id)}" maxlength="20" placeholder="新分类名称" aria-label="${esc(a.name)}的新分类名称"><button class="btn small" type="button" data-action="kb-cat-add" data-agent="${esc(a.id)}">添加</button></div></section>`;
+ }).join('');
+ modal('管理分类','<p class="small muted">每个助手的分类各自独立。改名后，分类下的资料自动跟着改名；只有分类下没有资料时才能删除。</p><div class="stack kb-cat-list">'+section+'</div><div class="modal-actions"><button class="btn" type="button" data-action="close">关闭</button></div>');
+}
+function kbCategoryRenameModal(agent,name){
+ if(!canKbUI()||!agent||!name)return;
+ modal('给分类改名',`<form id="kb-cat-rename-form" data-agent="${esc(agent)}" data-from="${esc(name)}"><div class="field"><label for="kb-cat-rename-name">新的分类名称 <span class="required">*</span></label><input id="kb-cat-rename-name" name="name" required maxlength="20" value="${esc(name)}"></div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn primary" type="submit">保存</button></div></form>`);
+}
+function kbCategoryRemoveModal(agent,name){
+ if(!canKbUI()||!agent||!name)return;
+ modal('删除分类',`<p>确认删除分类「${esc(name)}」？只有分类下没有资料时才能删除；有资料的分类，要先把资料改到别的分类。</p><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn danger" type="button" data-action="confirm-kb-cat-remove" data-agent="${esc(agent)}" data-name="${esc(name)}">确认删除</button></div>`);
+}
 async function loadBoard(){try{const data=await api('board');boardListings=data.listings||[];boardMine=Array.isArray(data.mine)?data.mine:[];boardInbox=Array.isArray(data.inbox)?data.inbox:[];if('reviewMode' in data)boardReviewMode=data.reviewMode===true;if('account' in data)account=data.account}catch(e){toast(e.message)}}
 function boardUnreadTotal(){return (Array.isArray(boardInbox)?boardInbox:[]).reduce((n,t)=>n+(Number(t.unread)||0),0)}
 async function refreshBoardQuietly(){
@@ -1231,9 +1399,10 @@ function render(){
  if(r.page==='chat')ensureActiveConversation();
  if(r.page==='chat'&&chatV2Agent(r.id)&&activeConversationId&&loadedConversationId!==activeConversationId)conversationLoading=true;
  if(account?.mustChangePwd&&r.page!=='login'){location.hash='#login';return}
- if(isStudent()&&(r.page==='team'||r.page==='admin')){if(location.hash!=='#board')location.hash='#board';return}
+ if(isStudent()&&['team','kb','admin'].includes(r.page)){if(location.hash!=='#board')location.hash='#board';return}
+ if(r.page==='upload'&&!isStudent()){if(location.hash!=='#kb')location.hash='#kb';return}
  document.title=r.page==='home'?'校集':`${pageTitle(r)} · 校集`;
- const pages={home:entrySplash,gallery,board:boardPage,help:helpPage,mine:myRequestsPage,upload,team,chat,admin,login:loginPage};
+ const pages={home:entrySplash,gallery,board:boardPage,help:helpPage,mine:myRequestsPage,upload,team,kb:kbPage,chat,admin,login:loginPage};
  const prev=r.page==='chat'?document.getElementById('messages'):null,prevTop=prev?prev.scrollTop:0,prevScope=prev?.dataset?.scope||'',prevNear=!prev||prev.scrollHeight-prev.scrollTop-prev.clientHeight<120;
  document.getElementById('app').innerHTML=shell(pages[r.page]());
  if(r.page==='home'){ensurePosters().then(()=>{if(route().page!=='home')return;paintPoster();syncPosterAutoplay(false)}).catch(()=>{})}
@@ -1269,7 +1438,7 @@ function openAuthDialog(){goLogin()}
 function closeModal(){document.getElementById('modal').close()}
 function id(prefix){return prefix+'-'+(globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2))}
 
-function canReadDoc(d){if(!d)return false;if(me().role==='admin'||d.owner===docOwnerKey())return true;const a=state.agents.find(a=>a.id===d.agent);return a&&((me().role==='team'&&ours(a))||(d.status==='approved'&&a.status==='published'))}
+function canReadDoc(d){if(!d)return false;if(canKbUI()||d.owner===docOwnerKey())return true;const a=state.agents.find(a=>a.id===d.agent);return a&&((me().role==='team'&&ours(a))||(d.status==='approved'&&a.status==='published'))}
 
 function publicLinks(doc){
  const urls=[...new Set(((doc.sourceUrl||'')+'\n'+doc.source+'\n'+doc.content).match(/https?:\/\/[^\s<>"'（）｜，。；]+/g)||[])].filter(u=>{try{const v=new URL(u);return ['https:','http:'].includes(v.protocol)&&!v.username&&!v.password}catch{return false}}).slice(0,6);
@@ -1277,10 +1446,18 @@ function publicLinks(doc){
 }
 function cityMapUrl(keyword){return 'https://uri.amap.com/search?'+new URLSearchParams({keyword:'南京邮电大学通达学院附近 '+(keyword.trim()||'美食'),city:'扬州',view:'list',src:'campus-agent',callnative:'0'})}
 
-function viewDoc(id){const d=state.docs.find(d=>d.id===id);if(!canReadDoc(d))return toast('资料已不可用，或当前身份无法查看。');modal('资料详情',`<h3>${esc(d.title)}</h3><p class="small muted" style="margin:8px 0">${esc(d.source)} · ${d.date}</p><p style="margin-bottom:15px">${badge(d.status)}</p>${sourceDetails(d)}${publicLinks(d)}<div class="document-body">${esc(d.content)}</div><p class="small muted" style="margin-top:12px">附件：${esc(d.filename||'未选择文件')}（仅保留文件名与上述文字）</p>${me().role==='admin'&&d.status==='pending'?`<div class="modal-actions"><button class="btn danger" data-action="reject" data-kind="doc" data-id="${d.id}">驳回</button><button class="btn primary" data-action="approve" data-kind="doc" data-id="${d.id}">${icon('check')}通过并入库</button></div>`:''}`)}
+function viewDoc(id){
+ const d=(state.docs||[]).find(d=>d.id===id)||(state.trash||[]).find(d=>d.id===id);
+ if(!canReadDoc(d))return toast('资料已不可用，或当前身份无法查看。');
+ const kb=canKbUI();
+ const agentName=state.agents.find(a=>a.id===d.agent)?.name||'已不可用';
+ const extra=kb?`<p class="small muted">所属助手：${esc(agentName)} · 分类：${esc(d.category||'未分类')}${d.ownerKind?` · 提交人：${esc(d.ownerKind)}`:''}${d.deletedAt?` · 删除于 ${esc(d.deletedAt)}`:''}</p>`:'';
+ const hist=kb&&Array.isArray(d.history)&&d.history.length?`<div class="kb-history"><h4>修改历史（最近 ${d.history.length} 次）</h4>${d.history.slice().reverse().map(h=>`<details><summary>${esc(h.time||'')} · ${esc(h.by||'')}${h.reason?` · 原因：${esc(h.reason)}`:''}</summary><p class="small muted">修改前标题：${esc(h.before?.title||'')} · 来源：${esc(h.before?.source||'')}</p><pre class="document-body">${esc(h.before?.content||'')}</pre></details>`).join('')}</div>`:'';
+ modal('资料详情',`<h3>${esc(d.title)}</h3><p class="small muted" style="margin:8px 0">${esc(d.source)} · ${d.date}</p><p style="margin-bottom:8px">${badge(d.status)}${d.deletedAt?` <span class="tag amber">回收站</span>`:''}</p>${extra}${sourceDetails(d)}${publicLinks(d)}<div class="document-body">${esc(d.content)}</div><p class="small muted" style="margin-top:12px">附件：${esc(d.filename||'未选择文件')}（仅保留文件名与上述文字）</p>${hist}${kb&&d.status==='pending'&&!d.deletedAt?`<div class="modal-actions"><button class="btn danger" data-action="reject" data-kind="doc" data-id="${d.id}">驳回</button><button class="btn primary" data-action="approve" data-kind="doc" data-id="${d.id}">${icon('check')}通过并入库</button></div>`:''}`);
+}
 function agentForm(agentId){if(me().role!=='team'&&me().role!=='admin')return toast('请先切换为团队成员或管理员。');const a=agentId?state.agents.find(a=>a.id===agentId&&ours(a)):null;if(agentId&&(!a||a.status==='pending'))return toast('当前无法编辑该助手。');modal(a?'编辑 Agent':'创建 Agent',`<form id="agent-form" data-id="${a?.id||''}"><div class="field"><label for="agent-name">助手名称 *</label><input id="agent-name" name="name" required maxlength="35" value="${esc(a?.name||'')}" placeholder="例如：新生入学助手"></div><div class="field"><label for="agent-category">所属分类 *</label><select id="agent-category" name="category">${['校园生活','学习资料','学校事务'].map(c=>`<option ${a?.category===c?'selected':''}>${c}</option>`).join('')}</select></div><div class="field"><label for="agent-desc">助手介绍 *</label><textarea id="agent-desc" name="description" maxlength="180" required rows="2" placeholder="这个助手能帮助同学解决什么问题？">${esc(a?.description||'')}</textarea></div><div class="field"><label for="agent-rules">回答规则 *</label><textarea id="agent-rules" name="rules" required maxlength="1500" rows="3">${esc(a?.rules||'仅根据已审核资料回答，标注来源；缺少依据时明确说明，不编造内容。')}</textarea></div><div class="inline-notice">${a?.status==='published'?'已上线助手修改后会回到草稿状态，需要重新审核上线。':'保存为草稿后，在团队工作台提交审核。'}每个助手关联独立的资料列表，上线后可通过资料贡献入口添加。</div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn primary" type="submit">保存草稿</button></div></form>`)}
-function reviewAgent(id){if(me().role!=='admin')return;const a=state.agents.find(a=>a.id===id&&a.status==='pending');if(!a)return;modal('审核 Agent',`<h3>${esc(a.name)}</h3><p class="small muted" style="margin:8px 0 18px">${teamName(a.team)} · ${a.category}</p><div class="aside-title">助手介绍</div><div class="document-body">${esc(a.description)}</div><div class="aside-title" style="margin-top:20px">回答规则</div><div class="document-body">${esc(a.rules)}</div><div class="modal-actions"><button class="btn danger" data-action="reject" data-kind="agent" data-id="${a.id}">驳回</button><button class="btn primary" data-action="approve" data-kind="agent" data-id="${a.id}">通过并上线</button></div>`)}
-function reviewReasonForm(kind,id,decision){if(me().role!=='admin')return;if(!['doc','agent'].includes(kind)||!['approve','reject'].includes(decision))return;const approve=decision==='approve';const label=approve?'通过原因':'驳回原因';const placeholder=approve?'说明通过依据，例如：来源清楚，内容适合该助手。':'说明需要修改的内容，例如：请补充资料来源。';modal(approve?'填写通过原因':'填写驳回原因',`<form id="review-form" data-kind="${esc(kind)}" data-id="${esc(id)}" data-decision="${decision}"><div class="field"><label for="review-reason">${label} *</label><textarea id="review-reason" name="reason" required maxlength="300" placeholder="${placeholder}"></textarea><small>原因会写入审核记录。去掉空白后不能为空。</small><p id="review-reason-error" class="reason hidden" role="alert"></p></div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn ${approve?'primary':'danger'}" type="submit">${approve?'确认通过':'确认驳回'}</button></div></form>`)}
+function reviewAgent(id){if(!isSuperAdminUI())return;const a=state.agents.find(a=>a.id===id&&a.status==='pending');if(!a)return;modal('审核 Agent',`<h3>${esc(a.name)}</h3><p class="small muted" style="margin:8px 0 18px">${teamName(a.team)} · ${a.category}</p><div class="aside-title">助手介绍</div><div class="document-body">${esc(a.description)}</div><div class="aside-title" style="margin-top:20px">回答规则</div><div class="document-body">${esc(a.rules)}</div><div class="modal-actions"><button class="btn danger" data-action="reject" data-kind="agent" data-id="${a.id}">驳回</button><button class="btn primary" data-action="approve" data-kind="agent" data-id="${a.id}">通过并上线</button></div>`)}
+function reviewReasonForm(kind,id,decision){if(!['doc','agent'].includes(kind)||!['approve','reject'].includes(decision))return;if(kind==='doc'?!canKbUI():!isSuperAdminUI())return;const approve=decision==='approve';const label=approve?'通过原因':'驳回原因';const placeholder=approve?'说明通过依据，例如：来源清楚，内容适合该助手。':'说明需要修改的内容，例如：请补充资料来源。';modal(approve?'填写通过原因':'填写驳回原因',`<form id="review-form" data-kind="${esc(kind)}" data-id="${esc(id)}" data-decision="${decision}"><div class="field"><label for="review-reason">${label} *</label><textarea id="review-reason" name="reason" required maxlength="300" placeholder="${placeholder}"></textarea><small>原因会写入审核记录。去掉空白后不能为空。</small><p id="review-reason-error" class="reason hidden" role="alert"></p></div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn ${approve?'primary':'danger'}" type="submit">${approve?'确认通过':'确认驳回'}</button></div></form>`)}
 function editDoc(id){const d=state.docs.find(d=>d.id===id&&d.owner===currentProfile&&d.status==='rejected');if(!d)return;modal('修改资料并重新提交',`<form id="edit-doc-form" data-id="${d.id}"><div class="reason">审核意见：${esc(d.reason)}</div><div class="field" style="margin-top:16px"><label for="edit-title">资料标题 *</label><input id="edit-title" name="title" required maxlength="80" value="${esc(d.title)}"></div><div class="field"><label for="edit-source">资料来源 *</label><input id="edit-source" name="source" required maxlength="150" value="${esc(d.source)}"></div>${sourceFields(d,'edit-meta')}<div class="field"><label for="edit-content">资料内容 *</label><textarea id="edit-content" name="content" required maxlength="20000">${esc(d.content)}</textarea></div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn primary" type="submit">重新提交审核</button></div></form>`)}
 async function sendChat(question){
  const q=question.trim();if(!q||q.length>500||busy||conversationLoading)return;
@@ -1337,14 +1514,33 @@ document.addEventListener('change',async e=>{
   if(preview&&typeof FileReader!=='undefined'){const reader=new FileReader();reader.onload=()=>{if(input.isConnected&&typeof reader.result==='string'){preview.src=reader.result;preview.classList.remove('hidden')}};reader.readAsDataURL(file)}
   return;
  }
- if(e.target.id==='doc-file'){
-  const input=e.target,file=input.files[0];if(!file)return;const ext=file.name.split('.').pop().toLowerCase();
-  if(file.size>2*1024*1024||!['txt','md','pdf','docx'].includes(ext)){input.value='';return toast('请选择 2 MB 以内的 TXT、MD、PDF 或 DOCX 文件。')}
-  const form=input.closest('form');
-  if(['txt','md'].includes(ext)){try{const content=await file.text();if(!input.isConnected||input.files[0]!==file)return;if(content.length>20000){input.value='';return toast('文字超过 20,000 字，请截取后提交。')}form.elements.content.value=content;document.getElementById('file-note').textContent='已读取文字，请检查后提交。本机只保存正文和文件名。'}catch{input.value='';toast('文件读取失败，请粘贴文字。')}}
-  else document.getElementById('file-note').textContent='已选择 '+file.name+'。PDF / Word 不会解析，请把摘要粘贴到正文。';
-  if(input.isConnected&&!form.elements.title.value)form.elements.title.value=file.name.replace(/\.[^.]+$/,'').slice(0,80);
+ if(e.target&&(e.target.id==='doc-file'||e.target.id==='kb-doc-file')){
+  const input=e.target,file=input.files&&input.files[0];if(!file)return;
+  await processDocFile(input,file);
+  return;
  }
+});
+function dropzoneFor(e){
+ const target=e.target;if(!target||typeof target.closest!=='function')return null;
+ const zone=target.closest('.dropzone');return zone&&typeof zone.querySelector==='function'?zone:null;
+}
+document.addEventListener('dragover',e=>{
+ const zone=dropzoneFor(e);if(!zone)return;
+ const types=e.dataTransfer&&e.dataTransfer.types;
+ if(types&&!Array.from(types).includes('Files'))return;
+ e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='copy';zone.classList.add('is-dragover');
+});
+document.addEventListener('dragleave',e=>{
+ const zone=dropzoneFor(e);if(!zone)return;
+ if(!e.relatedTarget||typeof zone.contains!=='function'||!zone.contains(e.relatedTarget))zone.classList.remove('is-dragover');
+});
+document.addEventListener('drop',e=>{
+ const zone=dropzoneFor(e);if(!zone)return;
+ e.preventDefault();zone.classList.remove('is-dragover');
+ const file=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(!file)return;
+ const input=zone.querySelector('.dropzone-input');if(!input)return;
+ try{if(typeof DataTransfer!=='undefined'&&input.files!==undefined){const dt=new DataTransfer();dt.items.add(file);input.files=dt.files}}catch{}
+ processDocFile(input,file);
 });
 // Trackpad pinch is a ctrl+wheel on Chrome and Firefox, and a gesture event on
 // Safari. Cancel that default only while the event target is the poster itself.
@@ -1370,6 +1566,7 @@ document.addEventListener('touchmove',e=>{
 },{passive:false,capture:true});
 document.addEventListener('gesturestart',blockPosterPinch,{passive:false,capture:true});
 document.addEventListener('gesturechange',blockPosterPinch,{passive:false,capture:true});
+document.addEventListener('toggle',e=>{if(e.target.classList?.contains('published-fold'))publishedFoldOpen=e.target.open},true);
 document.addEventListener('click',async e=>{
  const menuBtn=e.target.closest?.('.menu-square');
  const inMenu=e.target.closest?.('#site-menu');
@@ -1405,7 +1602,30 @@ document.addEventListener('click',async e=>{
  if(a.action==='conversation-expand-history'){setHistoryCollapsed(false);setTimeout(()=>document.querySelector?.('.chat-history-new')?.focus(),0);return}
  if(a.action==='conversation-close-history'){setHistoryOpen(false);return}
  if(a.action==='confirm-conversation-delete')return deleteConversation(a.id);
+ if(a.action==='kb-tab'){kbTab=a.value;return render()}
+ if(a.action==='kb-agent'){kbAgentFilter=a.value;const cats=kbCategoryList(kbAgentFilter);if(kbCategoryFilter!=='全部'&&kbCategoryFilter!=='__none__'&&!cats.includes(kbCategoryFilter))kbCategoryFilter='全部';return render()}
+ if(a.action==='kb-category'){kbCategoryFilter=a.value;return render()}
+ if(a.action==='kb-upload')return kbUploadModal();
+ if(a.action==='kb-edit')return kbEditModal(a.id);
+ if(a.action==='kb-delete')return kbDeleteModal(a.id);
+ if(a.action==='kb-purge')return kbPurgeModal(a.id);
+ if(a.action==='kb-categories')return kbCategoryModal();
+ if(a.action==='kb-cat-rename')return kbCategoryRenameModal(a.agent,a.name);
+ if(a.action==='kb-cat-remove')return kbCategoryRemoveModal(a.agent,a.name);
  if(busy)return toast('请求处理中，请稍等。');
+ if(a.action==='confirm-kb-delete')return perform({action:'deleteDoc',id:a.id},'已删除，资料进入回收站。');
+ if(a.action==='kb-restore')return perform({action:'restoreDoc',id:a.id},'已恢复资料。');
+ if(a.action==='confirm-kb-purge')return perform({action:'purgeDoc',id:a.id},'已彻底删除。');
+ if(a.action==='kb-cat-add'){
+  const input=document.getElementById('kb-cat-new-'+a.agent);const name=String(input?.value||'').trim();
+  if(!name)return toast('请填写分类名称。');
+  try{applyResult(await api('action',{action:'addCategory',agent:a.agent,name}));kbCategoryModal();toast('已新增分类。')}catch(err){toast(err.message)}
+  return;
+ }
+ if(a.action==='confirm-kb-cat-remove'){
+  try{applyResult(await api('action',{action:'removeCategory',agent:a.agent,name:a.name}));kbCategoryModal();toast('已删除分类。')}catch(err){toast(err.message);kbCategoryModal()}
+  return;
+ }
  if(a.action==='admin-user-status'){try{const r=await api('admin/users/status',{studentId:a.id,status:Number(a.status)});applyResult(r);render();toast(Number(a.status)===1?'账号已启用':'账号已禁用')}catch(err){toast(err.message)}return}
  if(a.action==='admin-user-reset'){adminResetPasswordModal(a.id);return}
  if(a.action==='admin-import'){
@@ -1419,6 +1639,7 @@ document.addEventListener('click',async e=>{
  if(a.action==='places-centers')return searchPlaces(true);
  if(a.action==='team-tab'){teamTab=a.value;return render()}
  if(a.action==='review-tab'){reviewTab=a.value;return render()}
+ if(a.action==='doc-filter'){if(a.kind==='source')docSourceFilter=a.value;else docAgeFilter=a.value;return render()}
  if(a.action==='new-agent')return agentForm();
  if(a.action==='edit-agent')return agentForm(a.id);
  if(a.action==='submit-agent')return perform({action:'submitAgent',id:a.id},'已提交审核。');
@@ -1474,7 +1695,7 @@ document.addEventListener('change',async e=>{
  try{const r=await api('admin/users/role',{studentId:sel.dataset.id,role:sel.value});applyResult(r);render();toast('角色已更新')}catch(err){toast(err.message);render()}
 });
 document.addEventListener('submit',async e=>{
- const f=e.target;const authForm=f?.dataset?.authForm==='1'||f.id==='auth-form'||f.id==='auth-page-form'||f.id==='nick-form'||['pwd-form','admin-user-form','admin-reset-form'].includes(f.id);if(!authForm&&!['upload-form','agent-form','review-form','edit-doc-form','chat-form','places-form','places-config-form','auth-form','auth-page-form','nick-form','profile-form','board-form','board-help-form','dm-form','board-report-form','board-review-form'].includes(f.id))return;e.preventDefault();if(busy&&!authForm&&!['auth-form','auth-page-form','nick-form','profile-form','board-form','dm-form'].includes(f.id))return;
+ const f=e.target;const authForm=f?.dataset?.authForm==='1'||f.id==='auth-form'||f.id==='auth-page-form'||f.id==='nick-form'||['pwd-form','admin-user-form','admin-reset-form'].includes(f.id);if(!authForm&&!['upload-form','agent-form','review-form','edit-doc-form','chat-form','places-form','places-config-form','auth-form','auth-page-form','nick-form','profile-form','board-form','board-help-form','dm-form','board-report-form','board-review-form','kb-upload-form','kb-edit-form','kb-cat-rename-form'].includes(f.id))return;e.preventDefault();if(busy&&!authForm&&!['auth-form','auth-page-form','nick-form','profile-form','board-form','dm-form'].includes(f.id))return;
  const fd=new FormData(f),get=n=>String(fd.get(n)||'').trim();
  if(f.id==='chat-form')return sendChat(get('question'));
  if(f.id==='pwd-form'){
@@ -1608,7 +1829,10 @@ document.addEventListener('submit',async e=>{
  }
  if(f.id==='places-form')return searchPlaces();
  if(f.id==='places-config-form')return savePlacesForm(f);
- if(f.id==='upload-form')return perform({action:'upload',title:get('title'),agent:get('agent'),source:get('source'),sourceUrl:get('sourceUrl'),publishedAt:get('publishedAt'),collectedAt:get('collectedAt'),sourceKind:get('sourceKind'),content:get('content'),filename:f.querySelector('input[type=file]').files[0]?.name||'',cloudAllowed:fd.has('consent')},'已提交到本机后台，等待审核。');
+ if(f.id==='upload-form')return perform({action:'upload',title:get('title'),agent:get('agent'),source:get('source'),sourceUrl:get('sourceUrl'),publishedAt:get('publishedAt'),collectedAt:get('collectedAt'),sourceKind:get('sourceKind'),content:get('content'),filename:docFormFileName(f),cloudAllowed:fd.has('consent')},'已提交到本机后台，等待审核。');
+ if(f.id==='kb-upload-form'){const direct=get('mode')==='direct';return perform({action:'upload',title:get('title'),agent:get('agent'),category:get('category'),source:get('source'),sourceUrl:get('sourceUrl'),publishedAt:get('publishedAt'),collectedAt:get('collectedAt'),sourceKind:get('sourceKind'),content:get('content'),filename:docFormFileName(f),cloudAllowed:fd.has('consent'),directApprove:direct},direct?'已直接入库，助手现在可以检索到。':'已提交到知识库审核，等待审核。')}
+ if(f.id==='kb-edit-form')return perform({action:'updateDoc',id:f.dataset.id,title:get('title'),agent:get('agent'),category:get('category'),source:get('source'),sourceUrl:get('sourceUrl'),publishedAt:get('publishedAt'),collectedAt:get('collectedAt'),sourceKind:get('sourceKind'),content:get('content'),reason:get('reason')},'已修改资料，新内容立即生效。');
+ if(f.id==='kb-cat-rename-form'){try{applyResult(await api('action',{action:'renameCategory',agent:f.dataset.agent,from:f.dataset.from,to:get('name')}));kbCategoryModal();toast('分类已改名。')}catch(err){toast(err.message)}return}
  if(f.id==='agent-form')return perform({action:'saveAgent',id:f.dataset.id||undefined,name:get('name'),description:get('description'),rules:get('rules'),category:get('category')},'已保存草稿，请提交审核。');
  if(f.id==='review-form'){const reason=get('reason');const notice=document.getElementById('review-reason-error');if(!reason){if(notice){notice.textContent='请填写审核原因。';notice.classList.remove('hidden')}return toast('请填写审核原因。')}const decision=f.dataset.decision==='approve'?'approve':'reject';const kind=f.dataset.kind;return perform({action:'review',kind,id:f.dataset.id,decision,reason},decision==='reject'?'已驳回并记录原因。':kind==='doc'?'资料已审核入库，并记下通过原因。':'Agent 已上线，并记下通过原因。');}
  if(f.id==='edit-doc-form')return perform({action:'editDoc',id:f.dataset.id,title:get('title'),source:get('source'),sourceUrl:get('sourceUrl'),publishedAt:get('publishedAt'),collectedAt:get('collectedAt'),sourceKind:get('sourceKind'),content:get('content')},'已修改并重新提交。');
@@ -1634,6 +1858,15 @@ document.addEventListener('input',e=>{
  if(e.target.id==='city-keyword')document.getElementById('city-map-link').href=cityMapUrl(e.target.value);
 });
 document.addEventListener('input',searchInput);document.addEventListener('compositionend',searchInput);
+function kbSearchInput(e){
+ if(e.target.id!=='kb-search'||e.isComposing)return;const pos=e.target.selectionStart;kbQuery=e.target.value;render();const el=document.getElementById('kb-search');if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch{}}
+}
+document.addEventListener('input',kbSearchInput);document.addEventListener('compositionend',kbSearchInput);
+document.addEventListener('change',e=>{
+ const sel=e.target;
+ if(sel&&sel.id==='kb-upload-agent'){const cat=document.getElementById('kb-upload-category');if(cat)cat.innerHTML=kbCategoryOptions(sel.value,cat.value)}
+ if(sel&&sel.id==='kb-edit-agent'){const cat=document.getElementById('kb-edit-category');if(cat)cat.innerHTML=kbCategoryOptions(sel.value,cat.value)}
+});
 document.addEventListener('change',e=>{
  if(e.target.name==='windowMode')return setBoardMode(e.target.value);
  if(e.target.id!=='board-date')return;

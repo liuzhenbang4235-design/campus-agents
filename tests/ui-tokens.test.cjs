@@ -147,7 +147,7 @@ test('T12 侧栏底色与主功能页面底色不同', () => {
 });
 
 test('T13 每个导航项有独立强调色与同色浅底', () => {
-  const routes = ['board', 'help', 'mine', 'chat/affairs', 'gallery', 'upload', 'team', 'admin'];
+  const routes = ['board', 'help', 'mine', 'chat/affairs', 'gallery', 'upload', 'team', 'kb', 'admin'];
   const accents = [];
   for (const route of routes) {
     const rule = css.match(new RegExp('\\.sidebar \\.nav-link\\[href="#' + route + '"\\]\\{[^}]*\\}'));

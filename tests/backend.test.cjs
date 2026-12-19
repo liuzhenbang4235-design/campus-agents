@@ -4,6 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=r
 const {createApp}=require('../lib/backend.cjs');
 const {retrieve,chunks,canteenMenuIntent,currentTimeIntent}=require('../lib/retrieval.cjs');
 const {generate}=require('../lib/provider.cjs');
+const {normalizeSearchConfig,applySearchEnv}=require('../lib/websearch.cjs');
 const seed=require('../lib/seed.json');
 async function setup(t,fetchImpl,extra={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'campus-agent-test-'));
@@ -24,7 +25,7 @@ const sseResponse=(content,size=6,finish='stop')=>{
  return new Response(new ReadableStream({start(controller){for(const frame of frames)controller.enqueue(encoder.encode(frame));controller.close()}}),{status:200,headers:{'Content-Type':'text/event-stream'}});
 };
 async function enable(request,limit=50){await request('session',{profile:'admin'});const r=await request('config',{model:'ep-test-only',apiKey:'test-key-not-real',enabled:true,dailyLimit:limit,consent:true});assert.equal(r.status,200)}
-const webSearchConfig={enabled:true,provider:'bocha',apiKey:'search-test-key',agents:['affairs'],identities:['admin','team'],timeoutMs:8000,maxResults:4,campusQueryMode:'single',officialDomains:['nytdc.edu.cn']};
+const webSearchConfig={enabled:true,provider:'bocha',apiKey:'search-test-key',mode:'web_first',agents:['affairs'],identities:['admin','team'],timeoutMs:8000,maxResults:4,campusQueryMode:'single',officialDomains:['nytdc.edu.cn']};
 const searchResponse=rows=>new Response(JSON.stringify({code:200,data:{webPages:{value:rows}}}),{status:200});
 const weatherPayload=()=>({msg:'success',code:0,data:{real:{station:{code:'lDhJo',province:'江苏省',city:'扬州',url:'/publish/forecast/AJS/yangzhou.html'},publish_time:'2026-12-09 16:50',weather:{temperature:4.3,humidity:81,rain:0,feelst:2.4,info:'-'},wind:{direct:'西北风',power:'微风'},sunriseSunset:{sunrise:'2026-12-09 06:51',sunset:'2026-12-09 16:57'}},predict:{publish_time:'2026-12-09 12:00',detail:[{date:'2026-12-09',day:{weather:{info:'阴',temperature:'7'},wind:{direct:'北风',power:'微风'}},night:{weather:{info:'小雨',temperature:'2'},wind:{direct:'北风',power:'微风'}}},{date:'2026-12-10',day:{weather:{info:'阴',temperature:'8'},wind:{direct:'西北风',power:'微风'}},night:{weather:{info:'多云',temperature:'0'},wind:{direct:'东北风',power:'微风'}}},{date:'2026-12-11',day:{weather:{info:'阴',temperature:'10'},wind:{direct:'东北风',power:'微风'}},night:{weather:{info:'多云',temperature:'3'},wind:{direct:'东北风',power:'微风'}}},{date:'2026-12-12',day:{weather:{info:'阴',temperature:'11'},wind:{direct:'东风',power:'微风'}},night:{weather:{info:'小雨',temperature:'7'},wind:{direct:'东风',power:'微风'}}}]},air:{text:'优',aqi:34}}});
 
@@ -272,6 +273,103 @@ test('students can use web_first search',async t=>{
  assert.equal(r.status,200);assert.equal(searchCalls,1);assert.equal(r.message.mode,'web');assert.equal(r.message.sources[0].sourceType,'web');
 });
 
+test('default search mode prefers local knowledge while explicit web_first stays available',()=>{
+ assert.equal(normalizeSearchConfig({enabled:true}).mode,'local_first');
+ assert.equal(normalizeSearchConfig({mode:'web_first'}).mode,'web_first');
+ assert.equal(applySearchEnv({},{}).mode,'local_first');
+ assert.equal(applySearchEnv({},{CAMPUS_SEARCH_MODE:'web_first'}).mode,'web_first');
+ assert.equal(applySearchEnv({mode:'web_first'},{CAMPUS_SEARCH_MODE:'local_first'}).mode,'local_first');
+});
+
+test('all scope retrieves approved documents across agents while per-assistant scopes stay isolated',()=>{
+ assert.equal(retrieve(seed.docs,'all','图书馆几点开放')[0]?.docId,'d1');
+ assert.equal(retrieve(seed.docs,'all','课程复习怎么安排')[0]?.docId,'d2');
+ assert.equal(retrieve(seed.docs,'all','学生证怎么补办')[0]?.docId,'d3');
+ assert.ok(!retrieve(seed.docs,'affairs','图书馆几点开放').some(s=>s.docId==='d1'));
+ assert.ok(!retrieve(seed.docs,'life','学生证怎么补办').some(s=>s.docId==='d3'));
+ assert.ok(!retrieve(seed.docs,'study','图书馆几点开放').some(s=>s.docId==='d1'));
+ const noisy={id:'canteen',agent:'life',title:'食堂里有什么吃的、校内有其他餐饮店吗',content:'食堂里有很多吃的。',status:'approved',cloudAllowed:true};
+ const noiseHit=retrieve([noisy],'all','扬州今天有什么新闻')[0];
+ assert.ok(!noiseHit||noiseHit.matched<2,'filler words alone must not count as a strong local match');
+});
+
+test('local_first searches the web when local hits only come from filler words',async t=>{
+ let searchCalls=0;
+ const {request}=await setup(t,async()=>modelResponse('联网回答。[1]',[1]),{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{searchCalls++;return searchResponse([{name:'扬州今日新闻',url:'https://www.example.com/news',summary:'新闻'}])}});
+ const up=await request('action',{action:'upload',agent:'life',title:'食堂里有什么吃的',source:'演示官网',content:'食堂有各类菜品，凭校园卡消费。',sourceUrl:'https://example.com/canteen',publishedAt:'2026-09-01',collectedAt:'2026-09-20',sourceKind:'official',cloudAllowed:true});
+ const d=up.state.docs.find(x=>x.title==='食堂里有什么吃的');
+ await request('session',{profile:'admin'});
+ assert.equal((await request('action',{action:'review',kind:'doc',id:d.id,decision:'approve',reason:'来源清楚，可以入库'})).status,200);
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'扬州今天有什么新闻',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(searchCalls,1);assert.equal(r.message.mode,'web');
+});
+
+test('local_first answers from local knowledge without web search',async t=>{
+ let searchCalls=0,modelBody;
+ const {request}=await setup(t,async(url,init)=>{modelBody=JSON.parse(init.body);return modelResponse('学生证补办需要照片和申请表。[1]',[1])},{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{searchCalls++;return searchResponse([{name:'网页补办说明',url:'https://www.example.com/student-id',summary:'准备照片和申请表。'}])}});
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'学生证补办需要什么材料',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(searchCalls,0);
+ assert.equal(r.message.mode,'ai');assert.equal(r.message.sources[0].docId,'d3');
+ assert.equal(r.ai.search.usedToday,0);
+ assert.match(modelBody.messages[0].content,/本次检索范围是全部知识库/);
+});
+
+test('local_first falls back to web search when local knowledge has no strong match',async t=>{
+ let searchCalls=0;
+ const {request}=await setup(t,async()=>modelResponse('今天扬州晴。[1]',[1]),{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{searchCalls++;return searchResponse([{name:'扬州今日新闻',url:'https://www.example.com/news',summary:'晴'}])}});
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'扬州今天有什么新闻',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(searchCalls,1);
+ assert.equal(r.message.mode,'web');assert.equal(r.message.sources[0].sourceType,'web');assert.equal(r.ai.search.usedToday,1);
+});
+
+test('direct 通达AI answers life and study questions from the whole library',async t=>{
+ let searchCalls=0;
+ const {request}=await setup(t,async()=>modelResponse('开放时间是每天 08:00—22:00。[1]',[1]),{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{searchCalls++;throw new Error('search must not be called')}});
+ await enable(request);
+ const life=await request('chat',{agentId:'affairs',question:'图书馆几点开放',cloudConsent:true,webConsent:true});
+ assert.equal(life.status,200);assert.equal(life.message.mode,'ai');assert.equal(life.message.sources[0].docId,'d1');
+ const study=await request('chat',{agentId:'affairs',question:'课程复习怎么安排',cloudConsent:true,webConsent:true});
+ assert.equal(study.status,200);assert.equal(study.message.mode,'ai');assert.equal(study.message.sources[0].docId,'d2');
+ assert.equal(searchCalls,0);
+});
+
+test('direct 通达AI answers canteen questions from a matching life document instead of redirecting to the life assistant',async t=>{
+ let searchCalls=0,modelCalls=0;
+ const {request}=await setup(t,async()=>{modelCalls++;return modelResponse('食堂每层有数十个窗口，有快餐、米线、麻辣香锅，校内还有瑞幸咖啡。[1]',[1])},{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{searchCalls++;throw new Error('search must not be called')}});
+ const up=await request('action',{action:'upload',agent:'life',title:'通达学院：食堂里有什么吃的、校内有其他餐饮店吗',source:'招生网「吃在通达」',content:'食堂每层有数十个窗口，提供快餐、石锅拌饭、砂锅、米线、麻辣香锅等。校园后勤楼内有肯德基，校内还入驻了瑞幸咖啡、蜜雪冰城等商铺。',sourceUrl:'https://example.com/food',collectedAt:'2026-12-15',sourceKind:'official',cloudAllowed:true});
+ const d=up.state.docs.find(x=>x.title==='通达学院：食堂里有什么吃的、校内有其他餐饮店吗');
+ await request('session',{profile:'admin'});
+ assert.equal((await request('action',{action:'review',kind:'doc',id:d.id,decision:'approve',reason:'来源清楚，可以入库'})).status,200);
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'食堂里有什么吃的、校内有其他餐饮店吗',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(modelCalls,1);assert.equal(searchCalls,0);
+ assert.equal(r.message.mode,'ai');assert.equal(r.message.sources[0].docId,d.id);
+ assert.doesNotMatch(r.message.text,/校园生活助手|换到校园生活助手/);
+});
+test('direct 通达AI canteen questions without local evidence say the whole library has no material',async t=>{
+ let modelCalls=0;
+ const {request}=await setup(t,async()=>{modelCalls++;throw new Error('model must not be called')},{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{throw new Error('search must not be called')}});
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'食堂里有什么吃的',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(modelCalls,0);
+ assert.equal(r.message.mode,'no_evidence');assert.deepEqual(r.message.sources,[]);
+ assert.match(r.message.text,/知识库里暂时没有找到食堂/);
+ assert.doesNotMatch(r.message.text,/校园生活助手/);
+});
+test('gallery assistants keep retrieving only their own documents',async t=>{
+ const {request}=await setup(t,async()=>modelResponse('开放时间是每天 08:00—22:00。[1]',[1]),{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{throw new Error('search must not be called')}});
+ await enable(request);
+ const life=await request('chat',{agentId:'life',question:'图书馆几点开放',scope:'gallery',cloudConsent:true,webConsent:true});
+ assert.equal(life.status,200);assert.equal(life.message.mode,'ai');assert.equal(life.message.sources[0].docId,'d1');
+ const study=await request('chat',{agentId:'study',question:'课程复习怎么安排',scope:'gallery',cloudConsent:true,webConsent:true});
+ assert.equal(study.status,200);assert.equal(study.message.mode,'ai');assert.equal(study.message.sources[0].docId,'d2');
+ const galleryAffairs=await request('chat',{agentId:'affairs',question:'图书馆几点开放',scope:'gallery',cloudConsent:true,webConsent:true});
+ assert.equal(galleryAffairs.status,200);assert.equal(galleryAffairs.message.mode,'no_evidence');assert.deepEqual(galleryAffairs.message.sources,[]);
+});
+
 test('self-introduction answers locally without search or model',async t=>{
  let searchCalls=0,modelCalls=0;
  const {request}=await setup(t,async()=>{modelCalls++;return modelResponse('不应显示',[])},{search:webSearchConfig,searchFetchImpl:async()=>{searchCalls++;throw new Error('must not search')}});
@@ -361,6 +459,34 @@ test('a named canteen returns only that local map card',async t=>{
  const r=await request('chat',{agentId:'affairs',question:'第一食堂在哪',cloudConsent:true,webConsent:true});
  assert.equal(r.status,200);assert.equal(r.message.mode,'map');assert.equal(searchCalls,0);assert.equal(modelCalls,0);
  assert.equal(r.message.sources.length,1);assert.equal(r.message.sources[0].title,'第一食堂');assert.equal(r.message.sources[0].sourceUrl,'https://www.openstreetmap.org/way/361850972');
+});
+
+test('location questions answer from an approved location document before the map snapshot',async t=>{
+ let searchCalls=0,modelCalls=0;
+ const {request}=await setup(t,async()=>{modelCalls++;return modelResponse('学校官方地图和后勤处的通知使用的名称是「一食堂」和「二食堂」，两者相邻，靠近足球场和篮球场。一食堂共四层，二食堂共两层。[1]',[1])},{search:{...webSearchConfig,mode:'local_first'},searchFetchImpl:async()=>{searchCalls++;throw new Error('search must not be called')}});
+ const up=await request('action',{action:'upload',agent:'life',title:'通达学院：学校有几个食堂、分别在哪里',source:'学校2019年一食堂二楼经营服务项目采购公告',content:'学校官方地图和后勤处的通知使用的名称是「一食堂」和「二食堂」，两者相邻，靠近足球场和篮球场。一食堂共四层，二食堂共两层。',sourceUrl:'https://example.com/canteen-location',publishedAt:'2019-06-20',collectedAt:'2026-12-15',sourceKind:'official',cloudAllowed:true});
+ const d=up.state.docs.find(x=>x.title==='通达学院：学校有几个食堂、分别在哪里');
+ await request('session',{profile:'admin'});
+ assert.equal((await request('action',{action:'review',kind:'doc',id:d.id,decision:'approve',reason:'来源清楚，可以入库'})).status,200);
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'食堂在哪',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(modelCalls,1);assert.equal(searchCalls,0);
+ assert.equal(r.message.mode,'ai');assert.equal(r.message.sources[0].docId,d.id);
+ assert.ok(r.message.sources.every(s=>s.sourceType!=='map'));
+ assert.match(r.message.text,/一食堂/);
+});
+
+test('a canteen document without a location title still falls back to the map snapshot',async t=>{
+ let modelCalls=0;
+ const {request}=await setup(t,async()=>{modelCalls++;return modelResponse('示例回答。[1]',[1])});
+ const up=await request('action',{action:'upload',agent:'life',title:'通达学院：食堂里有什么吃的',source:'招生网',content:'食堂每层有数十个窗口，提供快餐、米线和麻辣香锅。',sourceUrl:'https://example.com/food',collectedAt:'2026-12-15',sourceKind:'official',cloudAllowed:true});
+ const d=up.state.docs.find(x=>x.title==='通达学院：食堂里有什么吃的');
+ await request('session',{profile:'admin'});
+ assert.equal((await request('action',{action:'review',kind:'doc',id:d.id,decision:'approve',reason:'来源清楚，可以入库'})).status,200);
+ await enable(request);
+ const r=await request('chat',{agentId:'affairs',question:'食堂在哪',cloudConsent:true,webConsent:true});
+ assert.equal(r.status,200);assert.equal(r.message.mode,'map');assert.equal(modelCalls,0);
+ assert.match(r.message.text,/本地地图快照，非实时/);
 });
 
 test('canteen opening-time questions still use web search',async t=>{
@@ -964,34 +1090,38 @@ globalThis.__studentBar=identityBar();
 });
 test('review list hides offline for items already offline and offers relist',()=>{
  const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){}}},querySelectorAll(){return []}};
- const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location:{hash:'#admin',origin:'http://127.0.0.1:4173'},history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location:{hash:'#kb',origin:'http://127.0.0.1:4173'},history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8')+`
-currentProfile='admin';reviewTab='published';
+currentProfile='admin';
 state={version:2,agents:[{id:'life',name:'校园生活助手',status:'published',team:'t1',category:'校园生活',description:'d',rules:'r',icon:'home',color:''},{id:'study',name:'校园学习助手',status:'offline',team:'t2',category:'学习资料',description:'d',rules:'r',icon:'book',color:''}],docs:[{id:'d1',title:'图书馆借阅指南',status:'approved',agent:'life',owner:'student',source:'s',date:'2026-09-23',content:'c'},{id:'d3',title:'学生证补办流程',status:'offline',agent:'affairs',owner:'student',source:'s',date:'2026-09-23',content:'c'}],audit:[],chats:{}};
 ai={ready:false,provider:'doubao',dailyLimit:50,usedToday:0};
+kbTab='approved';globalThis.__approved=kbPage();
+kbTab='offline';globalThis.__offline=kbPage();
 globalThis.__html=admin();
 `,ctx);
- const html=ctx.__html;
- assert.match(html,/图书馆借阅指南<\/p><small>资料 · 已入库<\/small><\/div><button class="btn danger small" data-action="offline" data-kind="doc" data-id="d1">下架<\/button>/);
- assert.match(html,/学生证补办流程<\/p><small>资料 · 已下架<\/small><\/div><button class="btn small" data-action="online" data-kind="doc" data-id="d3">重新上架<\/button>/);
+ const approved=ctx.__approved,offline=ctx.__offline,html=ctx.__html;
+ assert.match(approved,/图书馆借阅指南/);
+ assert.match(approved,/data-action="offline" data-kind="doc" data-id="d1">下架/);
+ assert.doesNotMatch(approved,/学生证补办流程/);
+ assert.match(offline,/学生证补办流程/);
+ assert.match(offline,/data-action="online" data-kind="doc" data-id="d3">重新上架/);
+ assert.doesNotMatch(offline,/data-id="d3">下架/);
  assert.match(html,/校园生活助手<\/p><small>Agent · 已上线<\/small><\/div><button class="btn danger small" data-action="offline" data-kind="agent" data-id="life">下架<\/button>/);
  assert.match(html,/校园学习助手<\/p><small>Agent · 已下架<\/small><\/div><button class="btn small" data-action="online" data-kind="agent" data-id="study">重新上架<\/button>/);
- assert.doesNotMatch(html,/data-id="d3">下架/);
  assert.doesNotMatch(html,/data-id="study">下架/);
+ assert.doesNotMatch(html,/图书馆借阅指南|学生证补办流程/);
  assert.match(html,/<details class="published-fold">/);
  assert.doesNotMatch(html,/<details class="published-fold" open/);
- assert.doesNotMatch(html,/data-value="published"/);
 });
 test('admin review opens on the pending queue and keeps published items folded',()=>{
  const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){}}},querySelectorAll(){return []}};
- const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location:{hash:'#admin',origin:'http://127.0.0.1:4173'},history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location:{hash:'#kb',origin:'http://127.0.0.1:4173'},history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8')+`
-currentProfile='admin';reviewTab='docs';
+currentProfile='admin';
 state={version:2,agents:[{id:'life',name:'校园生活助手',status:'published',team:'t1',category:'校园生活',description:'d',rules:'r',icon:'home',color:''},{id:'freshman',name:'新生入学助手',status:'pending',team:'t1',category:'校园生活',description:'报到准备',rules:'r',icon:'home',color:'teal'}],docs:[{id:'d1',title:'图书馆借阅指南',status:'approved',agent:'life',owner:'student',source:'s',date:'2026-09-23',content:'c'},{id:'d4',title:'校园失物招领说明',status:'pending',agent:'life',owner:'student',source:'学生贡献',date:'2026-09-23',content:'c'}],audit:[{action:'资料入库',title:'图书馆借阅指南',reason:'来源清楚',time:'2026/10/25'}],chats:{}};
 ai={ready:false,provider:'doubao',dailyLimit:50,usedToday:0};
+globalThis.__kb=kbPage();
 globalThis.__html=admin();
-reviewTab='agents';
-globalThis.__agents=admin();
 const dialogEl={innerHTML:'',open:false,setAttribute(){},showModal(){this.open=true}};
 document.getElementById=id=>id==='modal'?dialogEl:{innerHTML:'',classList:{add(){},remove(){}},setAttribute(){}};
 viewDoc('d4');
@@ -1001,21 +1131,21 @@ globalThis.__approve=dialogEl.innerHTML;
 reviewReasonForm('agent','freshman','reject');
 globalThis.__reject=dialogEl.innerHTML;
 `,ctx);
- const html=ctx.__html;
- const pending=html.split('published-fold')[0];
- const fold=html.split('published-fold').slice(1).join('published-fold');
- assert.match(pending,/校园失物招领说明/);
- assert.match(pending,/查看内容并审核/);
- assert.doesNotMatch(pending,/图书馆借阅指南/);
+ const kb=ctx.__kb,html=ctx.__html;
+ assert.match(kb,/校园失物招领说明/);
+ assert.match(kb,/查看内容并审核/);
+ assert.doesNotMatch(kb,/data-doc-id="d1"/);
+ assert.match(kb,/原因：来源清楚/);
+ assert.match(kb,/审核要点/);
+ assert.match(html,/新生入学助手/);
+ assert.match(html,/查看配置并审核/);
  assert.match(html,/<details class="published-fold">/);
  assert.doesNotMatch(html,/<details class="published-fold" open/);
- assert.match(fold,/图书馆借阅指南<\/p><small>资料 · 已入库<\/small><\/div><button class="btn danger small" data-action="offline" data-kind="doc" data-id="d1">下架<\/button>/);
- assert.match(html,/原因：来源清楚/);
- assert.match(ctx.__agents,/新生入学助手/);
- assert.match(ctx.__agents,/查看配置并审核/);
+ assert.doesNotMatch(html,/校园失物招领说明/);
  assert.doesNotMatch(ctx.__doc,/id="review-form"/);
  assert.match(ctx.__doc,/data-action="approve"/);
  assert.match(ctx.__doc,/data-action="reject"/);
+ assert.match(ctx.__doc,/分类：未分类/);
  assert.match(ctx.__approve,/id="review-form"/);
  assert.match(ctx.__approve,/data-decision="approve"/);
  assert.match(ctx.__approve,/name="reason"[^>]*required/);
@@ -1111,10 +1241,11 @@ test('life, affairs and study chats cite their own materials, and any agent can 
  });
  const before=await request('chat',{agentId:'affairs',question:'食堂有什么好吃的'});
  assert.equal(before.message.mode,'no_evidence');
- assert.match(before.message.text,/校园生活助手/);
+ assert.match(before.message.text,/知识库里暂时没有找到食堂/);
+ assert.doesNotMatch(before.message.text,/校园生活助手/);
  assert.doesNotMatch(before.message.text,/没有可引用的食堂/);
  assert.equal(calls,0);
- const up=await request('action',{action:'upload',agent:'life',title:'通达学院食堂菜单价格照片 OCR 初稿（第1组）',source:'本人提供的食堂现场照片',content:MENU_CONTENT,sourceKind:'merchant',publishedAt:'2026-10-11',collectedAt:'2026-10-11',cloudAllowed:true});
+ const up=await request('action',{action:'upload',agent:'life',title:'通达学院食堂菜单价格照片 OCR 初稿（第1组）',source:'本人提供的食堂现场照片',content:MENU_CONTENT,sourceKind:'unknown',publishedAt:'2026-10-11',collectedAt:'2026-10-11',cloudAllowed:true});
  const menuId=up.state.docs.find(d=>d.title.includes('食堂菜单')).id;
  assert.equal((await request('chat',{agentId:'life',question:'食堂有什么好吃的'})).message.mode,'no_evidence');
  await request('session',{profile:'admin'});

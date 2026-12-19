@@ -1,0 +1,161 @@
+{
+  "batch": "南邮通达学院校园生活资料汇总（分类导入）",
+  "mode": "approved",
+  "at": "2026-12-16T13:44:21.436Z",
+  "backup": "E:\\Base_Project\\agent\\plan_tongda_all\\campus-agents-cursor-cinematic-home-menu-84e7\\data\\backups\\store-20261216-214420.json",
+  "skippedNoSource": [],
+  "results": [
+    {
+      "title": "通达学院：学校的地址和邮编是多少、寄快递怎么写地址",
+      "id": "e4dcc814-811c-4968-a8d6-c56479a230c2",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：学校有哪几个校门",
+      "id": "182aba4c-2a3a-4e79-98e7-74969186ac92",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：校友、家长、访客怎么进学校",
+      "id": "9c261d1c-626f-4d47-acd8-d4ac195c1298",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：学生能骑自行车、电动车进校吗",
+      "id": "60c1606a-3298-4660-a08d-57bc50903a76",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：快递到哪里拿",
+      "id": "2e08a0cc-0fd3-4d63-9fec-f0cb322071ea",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：菜鸟驿站几点开门",
+      "id": "d41067c0-4e64-4c70-b3b1-f6de9185d0b2",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：校内的菜鸟驿站是学校开的吗、提供勤工助学岗位吗",
+      "id": "23612c1a-df45-4589-a9fc-8818911fe72a",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：学校有几个食堂、分别在哪里",
+      "id": "5bdab085-31c5-4e0f-a791-439823b54dda",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：食堂里有什么吃的、校内有其他餐饮店吗",
+      "id": "9ac1fd7b-fbc8-4b1c-a545-acad31a1dc8f",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：在食堂吃饭能用手机支付吗",
+      "id": "cbb45b4b-03e2-476b-98b5-ee5d5b1ef9f5",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：暑假期间食堂供餐吗",
+      "id": "f1ea56dd-5d56-4fa6-bf21-bd8a0c1eb211",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：怎么进图书馆、借书要带什么",
+      "id": "e57529ff-905f-4c38-849f-d72954325925",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：图书馆的书逾期或弄丢了怎么处理",
+      "id": "b1b06ee1-93a4-4456-a994-488d67f7238a",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：图书馆有多大、有多少座位和藏书",
+      "id": "69fdec74-924d-400d-a61e-ba9dcb1c4e4e",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：各类图书在图书馆的几楼",
+      "id": "bc33afef-796c-4b98-a2bf-09d115459a46",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：图书馆有哪些自助设备、小组学习有地方吗",
+      "id": "225e701d-752b-4bd6-9f60-2d5f36189c55",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：图书馆有哪些常用的学习数据库",
+      "id": "7afdb1f5-3d35-431f-8998-f098ba06204c",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：考研教室和自习教室在哪里、开放到几点",
+      "id": "ad00f456-bf6d-4cdb-8eec-6bdb9bde823b",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：学校医务室在哪里、电话是多少",
+      "id": "b62d1115-ea46-4145-9b0a-e7292f2c6390",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：晚上生病了怎么办",
+      "id": "75963c11-715c-466f-8307-74b09fdddd7e",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：大学生医保的问题去哪里咨询",
+      "id": "e9813ca4-da80-4aa9-bca8-1a8c6dd29f9e",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：校内有超市吗、还有哪些商铺",
+      "id": "8f9ed639-e316-46c0-97a9-3c9dc5ad8d1d",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：校园卡在哪里充值",
+      "id": "a7f421ea-0fb1-4c6b-a074-45778e9bfa59",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：校内有手机营业厅吗",
+      "id": "dca88a45-be50-4cf2-b225-469004f0c75b",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：宿舍有吹风机吗、洗衣和洗澡方便吗",
+      "id": "a1a1039a-a0bd-4f40-9b13-0ab7966955f7",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：宿舍晚上几点断电",
+      "id": "6bf47cc6-9069-4d74-a11e-cb315e8fea95",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：体育馆几点开放",
+      "id": "a7330d04-8d7b-4118-ae46-8e006378c9a5",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：游泳馆什么时候开放、怎么收费",
+      "id": "a4e283b9-f98d-45ff-a1e0-13b5d98d484d",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：打乒乓球、网球、篮球要花钱吗",
+      "id": "613c9e76-3225-42df-902e-befd43fa51b2",
+      "status": "approved"
+    },
+    {
+      "title": "通达学院：宿舍怎么上网、校园网怎么办理",
+      "id": "52c1b463-c56d-48e4-b0e0-8f5153423605",
+      "status": "approved"
+    }
+  ],
+  "imported": 30,
+  "skipped": 0
+}

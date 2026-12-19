@@ -24,7 +24,12 @@ globalThis.__campusUpload={
  plain(){return sourceFields({sourceUrl:'https://example.com/a',publishedAt:'2026-10-01',collectedAt:'2026-10-02',sourceKind:'official'},'edit-meta')},
  edit(id){editDoc(id)},
  modal(){return document.getElementById('modal').innerHTML},
- admin(){return admin()}
+ admin(){return admin()},
+ kb(){return kbPage()},
+ kbUpload(){kbUploadModal()},
+ render(){render()},
+ setHash(hash){location.hash=hash},
+ hash(){return location.hash}
 };`;
  new vm.Script(src,{filename:'dist/app.js'}).runInContext(context);
  return {api:context.__campusUpload,listeners,els};
@@ -67,6 +72,7 @@ test('contribute form shows only the short fields and keeps optional provenance 
  assert.match(tail,/name="publishedAt"/);
  assert.match(tail,/name="collectedAt"/);
  assert.match(tail,/name="sourceKind"/);
+ assert.doesNotMatch(tail,/商家宣传|value="merchant"/);
  assert.doesNotMatch(tail,/name="sourceUrl"[^>]*disabled/);
  assert.match(after,/name="consent" required/);
  assert.match(after,/提交审核/);
@@ -75,7 +81,8 @@ test('contribute form shows only the short fields and keeps optional provenance 
  assert.match(head,/PDF \/ Word 不会被解析，请自行粘贴摘要/);
  assert.match(html,/不会自动读取网页/);
  assert.doesNotMatch(html,/解析 PDF|可读取 PDF|PDF \/ DOCX 请另填/);
- assert.match(html,/提交一份有用的知识，由管理员审核后加入对应助手/);
+ assert.match(html,/提交一份有用的知识，由校集团队或管理员审核后加入对应助手/);
+ assert.match(html,/校集团队或管理员审核/);
  assert.match(html,/例如：图书馆借阅指南（示例）/);
 });
 
@@ -95,14 +102,17 @@ test('my submissions list only the current demo identity, with review status and
  assert.doesNotMatch(html,/不应显示给别人/);
 
  api.setProfile('team');
- const team=api.html();
- assert.match(team,/交给生活、办事和学习助手。管理员审核通过后，同学才能问到。/);
- assert.match(team,/例如：学生证补办材料，或课程复习方法（示例）/);
- assert.match(team,/生活、办事和学习助手都可以提交。/);
- assert.doesNotMatch(team,/交给生活、办事或学习|优先交给本组|周同学|学习互助组|校园共创组/);
- assert.match(team,/共创组的资料/);
- assert.doesNotMatch(team,/学生待审|别人的资料不应出现/);
- assert.match(team,/我的提交 <span class="count">1<\/span>/);
+ api.setHash('#upload');
+ api.render();
+ assert.equal(api.hash(),'#kb');
+ api.setProfile('admin');
+ api.setHash('#upload');
+ api.render();
+ assert.equal(api.hash(),'#kb');
+ api.setProfile('student');
+ api.setHash('#upload');
+ api.render();
+ assert.equal(api.hash(),'#upload');
 });
 
 test('rejected resubmit keeps the editable source fields, and admin review is unchanged',()=>{
@@ -125,10 +135,12 @@ test('rejected resubmit keeps the editable source fields, and admin review is un
  api.setProfile('admin');
  const admin=api.admin();
  assert.match(admin,/审核管理/);
- assert.match(admin,/待审核资料/);
- assert.match(admin,/学生待审/);
- assert.match(admin,/共创组的资料/);
- assert.doesNotMatch(admin,/补充信息（可选）/);
+ assert.doesNotMatch(admin,/学生待审|共创组的资料|待审资料/);
+ const kb=api.kb();
+ assert.match(kb,/知识库审核/);
+ assert.match(kb,/学生待审/);
+ assert.match(kb,/共创组的资料/);
+ assert.doesNotMatch(kb,/补充信息（可选）/);
 });
 
 test('TXT and MD fill the body; PDF and Word only ask for a pasted summary',async()=>{
@@ -157,4 +169,60 @@ test('TXT and MD fill the body; PDF and Word only ask for a pasted summary',asyn
  assert.equal(form.elements.content.value,'手写摘要');
  assert.match(note().textContent,/brief\.docx/);
  assert.match(note().textContent,/不会解析/);
+});
+
+test('the whole dropzone is a clickable file picker, and the knowledge review dialog shares it',()=>{
+ const {api}=studio();
+ api.setProfile('student');
+ const html=api.html();
+ assert.match(html,/<label class="dropzone" for="doc-file">/);
+ assert.match(html,/class="dropzone-icon"/);
+ assert.match(html,/class="dropzone-title">点击选择文件，或把文件拖到这里<\/strong>/);
+ assert.match(html,/id="doc-file" class="dropzone-input" type="file"/);
+ assert.match(html,/<small id="file-note">只会保存文件名和文字，不保存原文件。<\/small>/);
+ assert.doesNotMatch(html,/<div class="dropzone">/);
+ api.setProfile('team');
+ api.kbUpload();
+ const modal=api.modal();
+ assert.match(modal,/id="kb-upload-form"/);
+ assert.match(modal,/<label class="dropzone" for="kb-doc-file">/);
+ assert.match(modal,/id="kb-doc-file" class="dropzone-input" type="file"/);
+ assert.match(modal,/id="kb-file-note"/);
+});
+
+test('dragging a file over the dropzone highlights it and dropping reads the file',async()=>{
+ const {listeners,els}=loadApp();
+ const title={textContent:''},chip={hidden:true,textContent:''};
+ const classes=new Set();
+ const form={elements:{content:{value:''},title:{value:''}}};
+ const input={id:'doc-file',files:[],value:'',isConnected:true,dataset:{},closest(sel){if(sel==='.dropzone')return zone;if(sel==='form')return form;return null},querySelector(sel){return sel==='.dropzone-input'?input:null}};
+ const zone={classList:{add(n){classes.add(n)},remove(n){classes.delete(n)},contains(n){return classes.has(n)}},querySelector(sel){if(sel==='.dropzone-input')return input;if(sel==='.dropzone-title')return title;if(sel==='.dropzone-file')return chip;return null},contains(){return true}};
+ const file={name:'指南.md',size:20,async text(){return '拖入的正文内容'}};
+ const over={target:input,dataTransfer:{types:['Files'],files:[file]},preventDefault(){over.defaultPrevented=true},defaultPrevented:false};
+ for(const fn of listeners.dragover||[])await fn(over);
+ assert.equal(over.defaultPrevented,true);
+ assert.ok(classes.has('is-dragover'));
+ const drop={target:input,dataTransfer:{files:[file]},preventDefault(){drop.defaultPrevented=true}};
+ for(const fn of listeners.drop||[])await fn(drop);
+ await new Promise(r=>setTimeout(r,10));
+ assert.equal(drop.defaultPrevented,true);
+ assert.equal(classes.has('is-dragover'),false);
+ assert.equal(form.elements.content.value,'拖入的正文内容');
+ assert.equal(form.elements.title.value,'指南');
+ assert.ok(classes.has('has-file'));
+ assert.equal(title.textContent,'已选择文件，点击这里可以更换');
+ assert.equal(chip.textContent,'指南.md');
+ assert.equal(chip.hidden,false);
+ assert.equal(input.dataset.fileName,'指南.md');
+ assert.match(els['file-note'].textContent,/已读取文字/);
+});
+
+test('knowledge review upload reads TXT files into the body and its own note element',async()=>{
+ const {listeners,els}=loadApp();
+ const form={elements:{content:{value:''},title:{value:''}}};
+ const input={id:'kb-doc-file',files:[{name:'kb-notes.md',size:16,async text(){return '知识库上传正文'}}],value:'',isConnected:true,dataset:{},closest(sel){return sel==='form'?form:null}};
+ for(const fn of listeners.change||[])await fn({target:input});
+ assert.equal(form.elements.content.value,'知识库上传正文');
+ assert.equal(form.elements.title.value,'kb-notes');
+ assert.match(els['kb-file-note'].textContent,/已读取文字/);
 });

@@ -61,4 +61,4 @@ services:
       - key: CAMPUS_SEARCH_PROVIDER
         value: "deepseek"
       - key: CAMPUS_SEARCH_MODE
-        value: "web_first"
+        value: "local_first"
