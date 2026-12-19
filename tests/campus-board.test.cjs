@@ -70,6 +70,83 @@ test('expired listings are hidden from board list and chat retrieval',async t=>{
  const app2=createApp(opts);
  assert.deepEqual(app2.board.listActive(),[]);
  assert.deepEqual(app2.board.matchListings('有没有高数代课'),[]);
+ const expired=app2.board.listExpired();
+ assert.equal(expired.length,1);
+ assert.equal(expired[0].id,id);
+ assert.equal(expired[0].type,'代课');
+ assert.equal(expired[0].description,'周三下午高等数学代课');
+ assert.equal(expired[0].expired,true);
+ assert.equal(Object.hasOwn(expired[0],'ownerName'),false);
+ assert.equal(Object.hasOwn(expired[0],'contact'),false);
+ assert.equal(Object.hasOwn(expired[0],'ownerStudentId'),false);
+ assert.equal(JSON.stringify(expired).includes('乙'),false);
+ assert.equal(JSON.stringify(expired).includes('QQ 10001'),false);
+ await new Promise(r=>app2.server.listen(0,'127.0.0.1',r));
+ t.after(()=>{app2.server.closeAllConnections();app2.server.close()});
+ const res=await fetch('http://127.0.0.1:'+app2.server.address().port+'/api/board');
+ const body=await res.json();
+ assert.equal(res.status,200);
+ assert.deepEqual(body.listings,[]);
+ assert.equal(body.expired.length,1);
+ assert.equal(body.expired[0].id,id);
+ assert.equal(JSON.stringify(body.expired).includes('乙'),false);
+ assert.equal(JSON.stringify(body.expired).includes('QQ 10001'),false);
+ assert.equal(JSON.stringify(body.listings).includes('周三下午高等数学代课'),false);
+});
+
+test('expired list keeps only public unsolved listings and omits publisher details',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'campus-board-expired-'));
+ const file=path.join(dir,'board.json');
+ const board=createBoard({file});
+ const me=board.register({studentId:'20240011',password:'secret12',displayName:'真实同学'});
+ const owner={studentId:me.studentId};
+ const now=Date.now();
+ const live=board.createListing(owner,{type:'快递',description:'还在生效的取件',contact:'微信 live',...windowFields(2,now)});
+ const soon=board.createListing(owner,{type:'代办',description:'即将过期但还没到',contact:'微信 soon',...windowFields(1,now)});
+ const solved=board.createListing(owner,{type:'闲置书',description:'已经解决的旧书',contact:'微信 solved',...windowFields(2,now)});
+ board.resolveListing(owner,solved.id);
+ const down=board.createListing(owner,{type:'二手物品',description:'已经下架的物品',contact:'微信 down',...windowFields(2,now)});
+ board.takeDown(owner,down.id);
+ const lasting=board.createListing(owner,{type:'陪诊',description:'长期有效的陪诊',contact:'微信 long',longTerm:true,windowStart:new Date(now-60000).toISOString()});
+ const future=board.createListing(owner,{type:'摄影',description:'还没开始的摄影',contact:'微信 future',windowStart:new Date(now+86400000).toISOString(),windowEnd:new Date(now+2*86400000).toISOString()});
+ const expired=board.createListing(owner,{type:'其他',description:'以前发布并且已经到期的求助',contact:'微信 expired-secret',...windowFields(2,now)});
+ const past=new Date(now-3600000).toISOString();
+ const raw=JSON.parse(fs.readFileSync(file,'utf8'));
+ for(const row of raw.listings){
+  if([solved.id,down.id,expired.id].includes(row.id)){row.windowEnd=past;row.expiresAt=past}
+ }
+ fs.writeFileSync(file,JSON.stringify(raw));
+ const again=createBoard({file});
+ assert.deepEqual(again.listExpired().map(l=>l.id),[expired.id]);
+ const shown=again.listExpired()[0];
+ assert.equal(shown.description,'以前发布并且已经到期的求助');
+ assert.equal(shown.expired,true);
+ assert.equal(Object.hasOwn(shown,'ownerName'),false);
+ assert.equal(Object.hasOwn(shown,'contact'),false);
+ assert.equal(JSON.stringify(shown).includes('真实同学'),false);
+ assert.equal(JSON.stringify(shown).includes('expired-secret'),false);
+ const activeIds=again.listActive().map(l=>l.id);
+ for(const id of [live.id,soon.id,solved.id,lasting.id])assert.ok(activeIds.includes(id),id);
+ for(const id of [expired.id,down.id,future.id])assert.equal(activeIds.includes(id),false,id);
+ assert.equal(again.matchListings('以前发布并且已经到期的求助').length,0);
+ const reviewFile=path.join(dir,'review.json');
+ const reviewed=createBoard({file:reviewFile,review:true});
+ const reviewer=reviewed.register({studentId:'20240012',password:'secret12',displayName:'待审同学'});
+ const who={studentId:reviewer.studentId};
+ const pending=reviewed.createListing(who,{type:'快递',description:'还没公开的过期草稿',contact:'微信 pending',...windowFields(2,now)});
+ const rejected=reviewed.createListing(who,{type:'其他',description:'被驳回后过期',contact:'微信 rejected',...windowFields(2,now)});
+ reviewed.reviewListing(rejected.id,{decision:'reject',reason:'内容不合适'});
+ const approved=reviewed.createListing(who,{type:'代办',description:'审核通过后才过期',contact:'微信 approved',...windowFields(2,now)});
+ reviewed.reviewListing(approved.id,{decision:'approve'});
+ const reviewRaw=JSON.parse(fs.readFileSync(reviewFile,'utf8'));
+ for(const row of reviewRaw.listings){row.windowEnd=past;row.expiresAt=past}
+ fs.writeFileSync(reviewFile,JSON.stringify(reviewRaw));
+ const reviewedAgain=createBoard({file:reviewFile,review:true});
+ assert.deepEqual(reviewedAgain.listExpired().map(l=>l.id),[approved.id]);
+ assert.equal(reviewedAgain.listExpired().some(l=>l.id===pending.id||l.id===rejected.id),false);
+ assert.equal(JSON.stringify(reviewedAgain.listExpired()).includes('待审同学'),false);
+ assert.equal(JSON.stringify(reviewedAgain.listExpired()).includes('微信 approved'),false);
+ fs.rmSync(dir,{recursive:true,force:true});
 });
 
 test('chat retrieval hits active campus board listings as peer sources',async t=>{
@@ -1353,7 +1430,7 @@ test('optional listing image is stored and served without secrets',async t=>{
  const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
  const webp=Buffer.concat([Buffer.from('RIFF'),Buffer.from([4,0,0,0]),Buffer.from('WEBP')]);
  const jpg=Buffer.concat([Buffer.from([0xff,0xd8,0xff]),Buffer.alloc(12,0)]);
- const bmp=Buffer.concat([Buffer.from('BM'),Buffer.alloc(26,0)]);
+ const bmp=tinyBmp();
  const ico=Buffer.concat([Buffer.from([0,0,1,0]),Buffer.alloc(12,0)]);
  const avif=Buffer.concat([Buffer.from([0,0,0,0x20]),Buffer.from('ftypavif'),Buffer.alloc(8,0)]);
  const heic=Buffer.concat([Buffer.from([0,0,0,0x20]),Buffer.from('ftypheic'),Buffer.alloc(8,0)]);
@@ -1364,9 +1441,8 @@ test('optional listing image is stored and served without secrets',async t=>{
   assert.equal(JSON.stringify(sniffed).includes(dir),false);
  }
  const mismatched=await send('board/image',{method:'POST',body:jpg,headers:{'Content-Type':'image/png'}});
- assert.equal(mismatched.status,200);
- assert.match(mismatched.image.url,/\.jpg$/);
- assert.equal(mismatched.image.mime,'image/jpeg');
+ assert.equal(mismatched.status,400);
+ assert.match(mismatched.error,/不符/);
  const bmpUpload=await send('board/image',{method:'POST',body:bmp,headers:{'Content-Type':'image/bmp'}});
  assert.equal(bmpUpload.status,200);
  const bmpGot=await send('board/images/'+bmpUpload.image.url.split('/').pop());
@@ -1719,4 +1795,245 @@ test('affairs history opens, starts and deletes conversations',async()=>{
  assert.ok(result.calls.some(c=>c.path==='chat/delete'&&c.payload.conversationId==='c1'));
  assert.equal(result.after,null);
  assert.equal(result.remaining,1);
+});
+
+function tinyBmp(){
+ const buf=Buffer.alloc(58,0);
+ buf.write('BM',0);
+ buf.writeUInt32LE(58,2);
+ buf.writeUInt32LE(54,10);
+ buf.writeUInt32LE(40,14);
+ buf.writeInt32LE(1,18);
+ buf.writeInt32LE(1,22);
+ buf.writeUInt16LE(1,26);
+ buf.writeUInt16LE(24,28);
+ return buf;
+}
+function box(type,payload){
+ const body=Buffer.concat([Buffer.from(type),payload]);
+ const size=Buffer.alloc(4);
+ size.writeUInt32BE(4+body.length);
+ return Buffer.concat([size,body]);
+}
+function tinyAvif(){return box('ftyp',Buffer.concat([Buffer.from('avif'),Buffer.alloc(4),Buffer.from('mif1'),Buffer.from('avif')]))}
+function tinyHeic(){return box('ftyp',Buffer.concat([Buffer.from('heic'),Buffer.alloc(4),Buffer.from('mif1')]))}
+
+test('a help request stores every photo, keeps the first in image, and deletes them together',async t=>{
+ const {request,send,opts,dir}=await setup(t);
+ const {createBoard}=require('../lib/campus-board.cjs');
+ await request('auth/register',{studentId:'20261218',password:'secret12',displayName:'多图'});
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+ const urls=[];
+ for(const body of [png,png,png]){
+  const uploaded=await send('board/image',{method:'POST',body,headers:{'Content-Type':'image/png'}});
+  assert.equal(uploaded.status,200);
+  urls.push(uploaded.image.url);
+ }
+ const [first,second,third]=urls;
+ const made=await request('board/create',{type:'出闲置',description:'闲置显示器的正面侧面和接口',images:[first,first,second],image:first,longTerm:true});
+ assert.equal(made.status,200);
+ assert.equal(made.listing.image,first);
+ assert.deepEqual(made.listing.images,[first,second]);
+ const prepended=await request('board/create',{type:'代取快递',description:'南门快递照片两张，请帮忙代取',images:[second],image:third,longTerm:true});
+ assert.equal(prepended.status,200);
+ assert.equal(prepended.listing.image,third);
+ assert.deepEqual(prepended.listing.images,[third,second]);
+ const legacy=await request('board/create',{type:'搬运',description:'只带一张旧字段照片也可以',image:first,longTerm:true});
+ assert.equal(legacy.status,200);
+ assert.equal(legacy.listing.image,first);
+ assert.deepEqual(legacy.listing.images,[first]);
+ const disk=JSON.parse(fs.readFileSync(opts.boardFile,'utf8'));
+ const stored=disk.listings.find(l=>l.id===made.listing.id);
+ assert.equal(stored.image,first);
+ assert.deepEqual(stored.images,[first,second]);
+ const imageDir=path.join(dir,'data','board-images');
+ for(const url of [first,second,third])assert.equal(fs.existsSync(path.join(imageDir,url.split('/').pop())),true);
+ const board=await request('board');
+ assert.deepEqual(board.listings.find(l=>l.id===made.listing.id).images,[first,second]);
+ assert.deepEqual(board.mine.find(l=>l.id===made.listing.id).images,[first,second]);
+ await request('auth/logout',{});
+ const asked=await request('board/ask',{question:'有没有人可以代取快递'});
+ const offer=asked.offers.find(o=>o.listingId===prepended.listing.id);
+ assert.ok(offer,JSON.stringify(asked.offers));
+ assert.equal(offer.image,third);
+ assert.deepEqual(offer.images,[third,second]);
+ await request('auth/register',{studentId:'20261219',password:'secret12',displayName:'来看'});
+ const opened=await request('board/open',{listingId:prepended.listing.id});
+ assert.equal(opened.status,200);
+ assert.deepEqual(opened.thread.listing.images,[third,second]);
+ assert.equal(opened.thread.listing.image,third);
+ await request('auth/logout',{});
+ await request('auth/login',{studentId:'20261218',password:'secret12'});
+ const admin=await request('session',{profile:'admin'});
+ assert.deepEqual(admin.state.boardActiveListings.find(l=>l.id===made.listing.id).images,[first,second]);
+ const removed=await request('board/delete',{id:made.listing.id});
+ assert.equal(removed.status,200);
+ assert.equal(fs.existsSync(path.join(imageDir,second.split('/').pop())),true);
+ assert.equal(fs.existsSync(path.join(imageDir,first.split('/').pop())),true);
+ assert.equal(fs.existsSync(path.join(imageDir,third.split('/').pop())),true);
+ const gone=await request('board/delete',{id:prepended.listing.id});
+ assert.equal(gone.status,200);
+ assert.equal(fs.existsSync(path.join(imageDir,second.split('/').pop())),false);
+ assert.equal(fs.existsSync(path.join(imageDir,third.split('/').pop())),false);
+ assert.equal(fs.existsSync(path.join(imageDir,first.split('/').pop())),true);
+ disk.listings=disk.listings.map(l=>l.id===legacy.listing.id?{...l,image:first,images:undefined}:l);
+ delete disk.listings.find(l=>l.id===legacy.listing.id).images;
+ fs.writeFileSync(opts.boardFile,JSON.stringify(disk));
+ const reloaded=createBoard({file:opts.boardFile,imageDir});
+ const old=reloaded.publicListing(reloaded.db.listings.find(l=>l.id===legacy.listing.id));
+ assert.equal(old.image,first);
+ assert.deepEqual(old.images,[first]);
+ const forged=await request('board/create',{type:'代取快递',description:'伪造多图路径不应被接受',images:[first,'/etc/passwd'],longTerm:true});
+ assert.equal(forged.status,400);
+ const after=await request('board');
+ assert.equal(after.listings.some(l=>l.description==='伪造多图路径不应被接受'),false);
+});
+
+test('listing photos accept BMP and AVIF by content and still reject SVG',async t=>{
+ const {request,send}=await setup(t);
+ await request('auth/register',{studentId:'20261220',password:'secret12',displayName:'格式'});
+ const bmp=await send('board/image',{method:'POST',body:tinyBmp(),headers:{'Content-Type':'image/x-ms-bmp'}});
+ assert.equal(bmp.status,200);
+ assert.match(bmp.image.url,/\.bmp$/);
+ assert.equal(bmp.image.mime,'image/bmp');
+ const served=await send('board/images/'+bmp.image.url.split('/').pop());
+ assert.equal(served.status,200);
+ assert.match(served.type,/image\/bmp/);
+ const avif=await send('board/image',{method:'POST',body:tinyAvif(),headers:{'Content-Type':'image/avif'}});
+ assert.equal(avif.status,200);
+ assert.match(avif.image.url,/\.avif$/);
+ assert.equal(avif.image.mime,'image/avif');
+ const avifBody=await send('board/images/'+avif.image.url.split('/').pop());
+ assert.match(avifBody.type,/image\/avif/);
+ const svg=await send('board/image',{method:'POST',body:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),headers:{'Content-Type':'image/svg+xml'}});
+ assert.equal(svg.status,400);
+ assert.match(svg.error,/JPEG|PNG|WebP|GIF|BMP|AVIF/);
+ const disguised=await send('board/image',{method:'POST',body:Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"></svg>'),headers:{'Content-Type':'image/png'}});
+ assert.equal(disguised.status,400);
+ const heic=await send('board/image',{method:'POST',body:tinyHeic(),headers:{'Content-Type':'image/heic'}});
+ assert.equal(heic.status,400);
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+ const mismatch=await send('board/image',{method:'POST',body:png,headers:{'Content-Type':'image/jpeg'}});
+ assert.equal(mismatch.status,400);
+ assert.match(mismatch.error,/不符/);
+ const made=await request('board/create',{type:'摄影',description:'一张 BMP 和一张 AVIF',images:[bmp.image.url,avif.image.url],longTerm:true});
+ assert.equal(made.status,200);
+ assert.equal(made.listing.image,bmp.image.url);
+ assert.deepEqual(made.listing.images,[bmp.image.url,avif.image.url]);
+});
+
+test('help form accepts many photos and every request surface renders the full list',()=>{
+ const note='可上传多张，不限张数，JPEG / PNG / WebP / GIF 等，每张 4 MB 以内。不要上传证件、人脸特写等敏感个人信息。';
+ const modalBox={innerHTML:'',open:false,setAttribute(){},showModal(){this.open=true},classList:{add(){},remove(){}}};
+ const document={addEventListener(){},getElementById(id){return id==='modal'?modalBox:{innerHTML:'',classList:{add(){},remove(){}},setAttribute(){},scrollTop:0}},querySelectorAll(){return []}};
+ const location={hash:'#help',origin:'http://127.0.0.1:4173'};
+ const ctx=vm.createContext({document,modalBox,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location,history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ const first='/api/board/images/11111111-1111-4111-8111-111111111111.png';
+ const second='/api/board/images/22222222-2222-4222-8222-222222222222.avif';
+ const bmp='/api/board/images/33333333-3333-4333-8333-333333333333.bmp';
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8')+`
+account={studentId:'20261218',displayName:'多图'};
+currentProfile='student';
+const shots={image:${JSON.stringify(first)},images:${JSON.stringify([first,second])}};
+boardListings=[{id:'img2',type:'出闲置',description:'闲置显示器',ownerName:'多图',windowText:'长期',role:'offer',display:'出闲置',helpCount:0,resolution:'open',...shots}];
+boardMine=[{id:'img2',type:'出闲置',description:'闲置显示器',status:'active',mine:true,windowText:'长期',helpCount:0,resolution:'open',...shots}];
+location.hash='#help';
+globalThis.__help=helpPage();
+location.hash='#board';
+globalThis.__board=boardPage();
+globalThis.__mine=myRequestsPage();
+boardDetailModal('img2','board');
+globalThis.__detail=document.getElementById('modal').innerHTML;
+boardHelpModal('img2');
+globalThis.__helpModal=document.getElementById('modal').innerHTML;
+openDmModal({listing:{...shots,type:'出闲置',display:'出闲置',windowText:'长期'},peer:{displayName:'多图'},messages:[]},'img2');
+globalThis.__dm=document.getElementById('modal').innerHTML;
+openOfferModal([{listingId:'img2',type:'出闲置',display:'出闲置',ownerName:'多图',windowText:'长期',...shots}]);
+globalThis.__offer=document.getElementById('modal').innerHTML;
+state.boardPendingListings=[{id:'p2',type:'出闲置',description:'待审核多图',ownerName:'多图',contact:'',windowText:'长期',...shots}];
+state.boardReports=[{id:'r2',reason:'图片不对',createdAt:'2026-12-18T00:00:00.000Z',listing:{id:'img2',display:'出闲置',description:'闲置显示器',ownerName:'多图',...shots},reporter:{displayName:'乙'}}];
+state.boardActiveListings=[];
+currentProfile='admin';
+location.hash='#admin';
+globalThis.__admin=admin();
+const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]);
+const svg=Uint8Array.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'.split('').map(c=>c.charCodeAt(0)));
+globalThis.__png=sniffBoardImage(png,png.length);
+globalThis.__svg=sniffBoardImage(svg,svg.length);
+globalThis.__bmpUrl=listingImageUrl(${JSON.stringify(bmp)});
+globalThis.__bad=listingImageUrl('/etc/passwd');
+globalThis.__legacy=listingImageUrls({image:${JSON.stringify(first)}});
+`,ctx);
+ assert.match(ctx.__help,/id="board-image"/);
+ assert.match(ctx.__help,/multiple/);
+ assert.match(ctx.__help,new RegExp(note.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__help,/不要上传证件、人脸特写等敏感个人信息/);
+ assert.doesNotMatch(ctx.__help,/最多 1 张/);
+ assert.doesNotMatch(ctx.__board,/id="board-image"|可上传多张，不限张数/);
+ assert.equal((ctx.__board.match(/class="listing-thumb"/g)||[]).length,2);
+ assert.match(ctx.__board,new RegExp(first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__board,new RegExp(second.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.doesNotMatch(ctx.__mine,/class="listing-thumb"/);
+ assert.match(ctx.__detail,new RegExp(first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__detail,new RegExp(second.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__helpModal,new RegExp(second.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__dm,new RegExp(second.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__offer,new RegExp(second.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__admin,/待审核多图/);
+ assert.match(ctx.__admin,new RegExp(second.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.match(ctx.__admin,/图片不对/);
+ assert.match(ctx.__admin,new RegExp(first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ assert.equal(ctx.__png,'image/png');
+ assert.equal(ctx.__svg,'');
+ assert.equal(ctx.__bmpUrl,bmp);
+ assert.equal(ctx.__bad,'');
+ assert.equal(JSON.stringify(ctx.__legacy),JSON.stringify([first]));
+});
+
+test('expired board section lists real expired requests and ignores the date filter',()=>{
+ const document={addEventListener(){},getElementById(){return {innerHTML:'',classList:{add(){},remove(){}},setAttribute(){},scrollTop:0}},querySelectorAll(){return []}};
+ const location={hash:'#board',origin:'http://127.0.0.1:4173'};
+ const ctx=vm.createContext({document,URL,URLSearchParams,fetch:async()=>({ok:false,json:async()=>({})}),setTimeout,clearTimeout,location,history:{replaceState(){}},navigator:{platform:'Linux',userAgent:'node'},window:{addEventListener(){}}});
+ const image='/api/board/images/22222222-2222-4222-8222-222222222222.png';
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8')+`
+account=null;
+currentProfile='student';
+boardListings=[];
+boardExpired=[];
+location.hash='#board';
+boardDateFilter='all';
+globalThis.__empty=boardPage();
+const old=new Date(Date.now()-10*86400000).toISOString();
+boardListings=[
+ {id:'live-old',type:'快递',description:'十天前仍在生效的求助',ownerName:'甲同学',contact:'微信 live-secret',createdAt:old,windowText:'长期',status:'active',helpCount:0,resolution:'open',role:'need'}
+];
+boardExpired=[
+ {id:'gone',type:'其他',description:'以前发布并且已经到期的真实求助',display:'其他 · 以前发布并且已经到期的真实求助',role:'need',createdAt:old,windowText:'10-01 09:00 – 10-01 18:00',expired:true,resolution:'open',image:${JSON.stringify(image)}}
+];
+boardDateFilter='all';
+globalThis.__all=boardPage();
+boardDateFilter='today';
+globalThis.__today=boardPage();
+`,ctx);
+ assert.doesNotMatch(ctx.__empty,/id="board-expired"/);
+ assert.match(ctx.__empty,/眼下没有正在生效的互助/);
+ assert.match(ctx.__all,/id="board-list"/);
+ assert.match(ctx.__all,/十天前仍在生效的求助/);
+ assert.match(ctx.__all,/id="board-expired"/);
+ assert.match(ctx.__all,/这些是同学以前发布、现已过期的求助，仅供查看。/);
+ assert.match(ctx.__all,/以前发布并且已经到期的真实求助/);
+ const expired=ctx.__all.split('id="board-expired"')[1];
+ assert.match(expired,/>已过期</);
+ assert.match(expired,/class="tag">已过期</);
+ assert.match(expired,/以前发布并且已经到期的真实求助/);
+ assert.match(expired,/class="listing-thumb"/);
+ assert.doesNotMatch(expired,/甲同学|微信 live-secret/);
+ assert.doesNotMatch(expired,/data-action="board-detail"|发布者|联系方式|board-card-who/);
+ assert.equal((ctx.__all.match(/id="board-date-filter"/g)||[]).length,1);
+ assert.match(ctx.__today,/当前筛选没有正在生效的求助/);
+ assert.doesNotMatch(ctx.__today.split('id="board-expired"')[0],/以前发布并且已经到期的真实求助/);
+ const todayExpired=ctx.__today.split('id="board-expired"')[1];
+ assert.match(todayExpired,/以前发布并且已经到期的真实求助/);
+ assert.match(todayExpired,/这些是同学以前发布、现已过期的求助，仅供查看。/);
+ assert.doesNotMatch(todayExpired,/data-action="board-detail"|十天前仍在生效的求助/);
 });

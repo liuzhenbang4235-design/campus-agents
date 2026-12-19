@@ -3,6 +3,8 @@ const icons={grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y
 const icon=n=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${icons[n]||icons.spark}</svg>`;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const BOARD_TYPE_OPTIONS=['快递','闲置书','二手物品','陪诊','代办','摄影','其他'];
+const BOARD_IMAGE_NOTE='可上传多张，不限张数，JPEG / PNG / WebP / GIF 等，每张 4 MB 以内。不要上传证件、人脸特写等敏感个人信息。';
+const BOARD_IMAGE_MAX=4*1024*1024;
 function safeHttpUrl(value){
  try{
   const raw=String(value??'').trim().replace(/^<|>$/g,'');
@@ -199,7 +201,7 @@ const providerShort=()=>AI_PROVIDER_SHORT[ai.provider]||'千问';
 function aiStatusNote(){const s=providerShort();return ai.configIssue?'模型 ID 需修正':ai.verified?s+'已连接':ai.ready?s+'已配置':'模型未配置（.env）'}
 
 let state={version:2,agents:[],docs:[],audit:[],users:[],chats:{},account:null,boardReports:[]},demoIdentities=true,selfRegister=true;
-let account=null,boardListings=[],boardMine=[],boardInbox=[],boardReviewMode=false,boardBusy=false,boardNeedsRefresh=true,dmListingId=null,boardDateFilter='all',boardDateCustom='';
+let account=null,boardListings=[],boardExpired=[],boardMine=[],boardInbox=[],boardReviewMode=false,boardBusy=false,boardNeedsRefresh=true,dmListingId=null,boardDateFilter='all',boardDateCustom='';
 let ai={ready:false,hasKey:false,model:'',usedToday:0},busy=false,pendingChat=null,chatErrors={},chatDrafts={},chatScrollEnd=false,conversations=[],activeConversationId=null;
 let conversationMessages=[],conversationLoading=false,conversationLoadingId='',conversationLoadFailedId='',historyOpen=false,historyCollapsed=false,newChatIntent=false,pinnedConversation=false,loadedConversationId='',conversationSeq=0,lastChatRouteKey='';
 function identityKey(){return currentProfile+':'+(account?.studentId||'guest')}
@@ -694,14 +696,102 @@ function dateKeyPlus(key,days){
  const dt=new Date(Date.UTC(y,m-1,d)+days*86400000),p=n=>String(n).padStart(2,'0');
  return dt.getUTCFullYear()+'-'+p(dt.getUTCMonth()+1)+'-'+p(dt.getUTCDate());
 }
+const LISTING_IMAGE_RE=/^\/api\/board\/images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|png|gif|webp|bmp|ico|avif)$/;
+const BOARD_IMAGE_DIB=new Set([12,16,40,52,56,64,108,124]);
+let boardPreviewUrls=[];
 function listingImageUrl(value){
- const url=String(value&&typeof value==='object'?value.image:value||'');
- return /^\/api\/board\/images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|png|gif|webp|bmp|ico|avif)$/.test(url)?url:'';
+ const url=String(value&&typeof value==='object'?(value.url||value.image||''):value||'');
+ return LISTING_IMAGE_RE.test(url)?url:'';
+}
+function listingImageUrls(value){
+ const urls=[];
+ const push=raw=>{
+  const url=listingImageUrl(typeof raw==='string'?raw:'');
+  if(url&&!urls.includes(url))urls.push(url);
+ };
+ if(Array.isArray(value)){for(const item of value)push(item);return urls}
+ if(value&&typeof value==='object'){
+  if(Array.isArray(value.images))for(const item of value.images)push(typeof item==='string'?item:String(item&&item.url||''));
+  push(value.image||value.url||'');
+  return urls;
+ }
+ push(value);
+ return urls;
 }
 function listingThumb(value){
- const url=listingImageUrl(value);
- if(!url)return '';
- return '<a class="listing-shot" href="'+esc(url)+'" target="_blank" rel="noopener"><img class="listing-thumb" src="'+esc(url)+'" alt="登记图片"></a>';
+ const urls=listingImageUrls(value);
+ if(!urls.length)return '';
+ return '<div class="listing-shots">'+urls.map(url=>'<a class="listing-shot" href="'+esc(url)+'" target="_blank" rel="noopener"><img class="listing-thumb" src="'+esc(url)+'" alt="登记图片"></a>').join('')+'</div>';
+}
+function boardAscii(bytes,start,end){
+ let text='';
+ for(let i=start;i<end&&i<bytes.length;i++)text+=String.fromCharCode(bytes[i]);
+ return text;
+}
+function boardU32(bytes,offset){return bytes[offset]+bytes[offset+1]*256+bytes[offset+2]*65536+bytes[offset+3]*16777216}
+function boardU32be(bytes,offset){return bytes[offset]*16777216+bytes[offset+1]*65536+bytes[offset+2]*256+bytes[offset+3]}
+function sniffBoardImage(bytes,fileSize){
+ const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes||[]);
+ const size=Number.isFinite(fileSize)?fileSize:b.length;
+ if(b.length<12||size<12)return '';
+ if(b[0]===0xFF&&b[1]===0xD8&&b[2]===0xFF)return 'image/jpeg';
+ if(b.length>=8&&b[0]===0x89&&b[1]===0x50&&b[2]===0x4E&&b[3]===0x47&&b[4]===0x0D&&b[5]===0x0A&&b[6]===0x1A&&b[7]===0x0A)return 'image/png';
+ const head=boardAscii(b,0,6);
+ if(head==='GIF87a'||head==='GIF89a')return 'image/gif';
+ if(boardAscii(b,0,4)==='RIFF'&&boardAscii(b,8,12)==='WEBP')return 'image/webp';
+ if(b.length>=12&&b[0]===0x00&&b[1]===0x00&&b[2]===0x01&&b[3]===0x00)return 'image/x-icon';
+ if(b.length>=26&&boardAscii(b,0,2)==='BM'){
+  const offset=boardU32(b,10),dib=boardU32(b,14);
+  if(offset>=14&&offset<=size&&BOARD_IMAGE_DIB.has(dib)&&size>=14+dib)return 'image/bmp';
+ }
+ if(b.length>=16&&boardAscii(b,4,8)==='ftyp'){
+  const box=boardU32be(b,0);
+  if(box>=16){
+   const end=Math.min(b.length,box);
+   for(let i=8;i+4<=end;i+=4){
+    const brand=boardAscii(b,i,i+4);
+    if(brand==='avif'||brand==='avis')return 'image/avif';
+   }
+  }
+ }
+ return '';
+}
+async function readFileHead(file,count){
+ const n=Math.min(file.size||0,count);
+ if(file&&typeof file.slice==='function'){
+  const blob=file.slice(0,n);
+  if(blob&&typeof blob.arrayBuffer==='function')return new Uint8Array(await blob.arrayBuffer());
+ }
+ if(file&&typeof file.arrayBuffer==='function')return new Uint8Array(await file.arrayBuffer()).slice(0,n);
+ return new Uint8Array();
+}
+async function classifyBoardFile(file){
+ if(!file||typeof file.size!=='number'||file.size<12||file.size>BOARD_IMAGE_MAX)return '';
+ return sniffBoardImage(await readFileHead(file,256),file.size);
+}
+function clearBoardImagePreview(){
+ for(const url of boardPreviewUrls){try{URL.revokeObjectURL(url)}catch{}}
+ boardPreviewUrls=[];
+ const box=document.getElementById('board-image-preview');
+ if(!box)return;
+ if(typeof box.replaceChildren==='function')box.replaceChildren();
+ else box.textContent='';
+}
+function renderBoardImagePreview(files){
+ const box=document.getElementById('board-image-preview');
+ clearBoardImagePreview();
+ if(!box||typeof URL==='undefined'||typeof URL.createObjectURL!=='function')return;
+ for(const file of files){
+  let url='';
+  try{url=URL.createObjectURL(file)}catch{url=''}
+  if(!url)continue;
+  boardPreviewUrls.push(url);
+  const img=document.createElement('img');
+  img.className='listing-thumb';
+  img.alt='图片预览';
+  img.src=url;
+  box.appendChild(img);
+ }
 }
 function setBoardDay(value){
  const hidden=document.getElementById('board-window-day');
@@ -832,6 +922,9 @@ function listingCard(l,mode){
   return '<article class="record board-card"><div class="board-card-copy"><div class="board-card-kicker">'+tag+'<span class="tag blue">'+type+'</span><span class="board-when">'+when+'</span></div><h3 class="board-card-title">'+headline+'</h3>'+(text?'<p class="board-card-text">'+text+'</p>':'')+reason+'<div class="board-card-actions">'+actions.join('')+'</div></div></article>';
  }
  const role=roleTag(l.role);
+ if(mode==='expired'){
+  return '<article class="record board-card board-card-expired">'+listingThumb(l)+'<div class="board-card-copy"><div class="board-card-kicker"><span class="tag">已过期</span><span class="tag blue">'+type+'</span>'+(role?'<span class="tag">'+esc(role)+'</span>':'')+'<span class="board-when">'+when+'</span></div><h3 class="board-card-title">'+headline+'</h3>'+(text?'<p class="board-card-text">'+text+'</p>':'')+'<div class="board-card-foot"><span class="board-created">'+(boardCreatedLabel(l)?'发布于 '+esc(boardCreatedLabel(l)):'')+'</span></div></div></article>';
+ }
  return '<article class="record board-card">'+listingThumb(l)+'<div class="board-card-copy"><div class="board-card-kicker"><span class="tag blue">'+type+'</span>'+(role?'<span class="tag">'+esc(role)+'</span>':'')+boardHelpBadge(l)+'<span class="board-when">'+when+'</span></div><h3 class="board-card-title">'+headline+'</h3>'+(text?'<p class="board-card-text">'+text+'</p>':'')+'<p class="board-card-who">'+esc(l.ownerName||'同学')+'</p><div class="board-card-foot"><span class="board-created">'+(boardCreatedLabel(l)?'发布于 '+esc(boardCreatedLabel(l)):'')+'</span>'+boardDetailButton(l,'board')+'</div></div></article>';
 }
 function listingHeadline(l){return l.display||[l.type,l.title].filter(Boolean).join(' · ')||l.type||'同学登记'}
@@ -903,15 +996,20 @@ function helpRegisterSection(logged){
   '<p class="small muted alarm-note">时间为北京时间。结束不晚于开始时，算到第二天。超过 90 天请改选长期有效。</p>'+
   '<div class="window-hours"><span class="small muted">从现在起</span>'+[2,4,8,24].map(h=>'<button type="button" class="'+(h===2?'active':'')+'" data-action="board-hours" data-value="'+h+'">'+h+' 小时</button>').join('')+'</div>'+
   '<p id="board-hours-note" class="small muted" aria-live="polite">当前时段：'+startClock+'—'+endClock+'（2 小时）</p></div></fieldset>'+
-  '<div class="field"><label for="board-desc">说明 <span class="required">*</span></label><textarea id="board-desc" name="description" required maxlength="800" rows="4" placeholder="表明你的需求"></textarea></div><div class="field"><label for="board-contact">联系方式（自愿公开，可选）</label><input id="board-contact" name="contact" maxlength="80" placeholder="例如 QQ / 微信 / 手机号"></div><div class="field"><label for="board-image">放图片（可选）</label><input id="board-image" name="image" type="file" accept="image/*"><img id="board-image-preview" class="listing-thumb hidden" alt="图片预览"><small id="board-image-note">最多 1 张，支持常见图片格式，4 MB 以内。不要上传证件、人脸特写等敏感个人信息。</small></div><button class="btn primary" type="submit">'+icon('plus')+'提交登记</button></form>'+
+  '<div class="field"><label for="board-desc">说明 <span class="required">*</span></label><textarea id="board-desc" name="description" required maxlength="800" rows="4" placeholder="表明你的需求"></textarea></div><div class="field"><label for="board-contact">联系方式（自愿公开，可选）</label><input id="board-contact" name="contact" maxlength="80" placeholder="例如 QQ / 微信 / 手机号"></div><div class="field"><label for="board-image">放图片（可选）</label><input id="board-image" name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,image/x-icon,.bmp,.avif,.ico" multiple><div id="board-image-preview" class="listing-shots"></div><small id="board-image-note">'+BOARD_IMAGE_NOTE+'</small></div><button class="btn primary" type="submit">'+icon('plus')+'提交登记</button></form>'+
   '</section>';
 }
 function helpInboxSection(){
  if(!account||!Array.isArray(boardInbox)||!boardInbox.length)return '';
  return '<section class="panel board-inbox"><h2>别人发来的消息 <span class="count">'+boardUnreadTotal()+' 条未读</span></h2><p class="hint">同学通过「同意开聊」发来的私聊，只有你和对方能看到。<button class="btn text small" type="button" data-action="board-refresh">刷新</button></p>'+boardInbox.map(t=>'<article class="record board-thread"><div class="board-card-copy"><div class="board-card-kicker"><span class="tag blue">'+esc(t.listing?.type||'互助')+'</span> '+esc(t.listing?.display||'同学登记')+(t.unread>0?' <span class="tag amber">'+t.unread+' 条未读</span>':'')+'<span class="board-when">'+esc(String(t.last?.time||'').replace('T',' ').slice(0,16))+'</span></div><p class="board-card-text">'+esc(t.peer?.displayName||'同学')+' · '+esc(t.last?.text||'')+'</p></div><button class="btn small" type="button" data-action="board-thread" data-thread="'+esc(t.threadId)+'">打开对话</button></article>').join('')+'</section>';
 }
+function boardExpiredSection(){
+ const list=Array.isArray(boardExpired)?boardExpired:[];
+ if(!list.length)return '';
+ return '<section class="panel board-list board-expired" id="board-expired"><h2>已过期 <span class="count">'+list.length+'</span></h2><p class="board-quiet">这些是同学以前发布、现已过期的求助，仅供查看。</p>'+list.map(l=>listingCard(l,'expired')).join('')+'</section>';
+}
 function boardPage(){
- return '<div class="board-page">'+heading('','互助通达','同学们发布的求助信息。点开一条，了解情况后和同学一起解决。',`<a class="btn primary" href="#help">${icon('plus')}发布求助</a>`)+boardListSection()+'</div>';
+ return '<div class="board-page">'+heading('','互助通达','同学们发布的求助信息。点开一条，了解情况后和同学一起解决。',`<a class="btn primary" href="#help">${icon('plus')}发布求助</a>`)+boardListSection()+boardExpiredSection()+'</div>';
 }
 function helpPage(){
  const logged=!!account;
@@ -1216,7 +1314,7 @@ function admin(){
  const reports=state.boardReports||[];
  const pendingListings=state.boardPendingListings||[];
  const pendingListingBody=pendingListings.length?pendingListings.map(l=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(l.type)+'</h3><span class="tag amber">待审核</span></div>'+listingThumb(l)+'<p>'+esc(l.description)+'</p><p class="small muted">发布者：'+esc(l.ownerName||'—')+' · '+esc(l.windowText||'')+' · 联系方式：'+esc(l.contact||'—')+'</p><div class="actions"><button class="btn primary small" data-action="board-approve-listing" data-id="'+esc(l.id)+'">通过上线</button><button class="btn danger small" data-action="board-reject-listing" data-id="'+esc(l.id)+'">驳回</button></div></article>').join(''):'<p class="small muted">暂无待审核的互助登记。</p>';
- const reportBody=reports.length?reports.map(r=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(r.listing?.display||'登记已不存在')+'</h3><span class="tag amber">待处理</span></div><p>举报原因：'+esc(r.reason)+'</p><p class="small muted">登记说明：'+esc(r.listing?.description||'（已不存在）')+'</p><p class="small muted">发布者：'+esc(r.listing?.ownerName||'—')+' · 举报人：'+esc(r.reporter?.displayName||'同学')+' · '+esc(String(r.createdAt||'').replace('T',' ').slice(0,16))+'</p><div class="actions"><button class="btn danger small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="take_down">下架登记</button><button class="btn small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="dismiss">忽略举报</button></div></article>').join(''):'<p class="small muted">暂无待处理举报。</p>';
+ const reportBody=reports.length?reports.map(r=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(r.listing?.display||'登记已不存在')+'</h3><span class="tag amber">待处理</span></div>'+listingThumb(r.listing)+'<p>举报原因：'+esc(r.reason)+'</p><p class="small muted">登记说明：'+esc(r.listing?.description||'（已不存在）')+'</p><p class="small muted">发布者：'+esc(r.listing?.ownerName||'—')+' · 举报人：'+esc(r.reporter?.displayName||'同学')+' · '+esc(String(r.createdAt||'').replace('T',' ').slice(0,16))+'</p><div class="actions"><button class="btn danger small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="take_down">下架登记</button><button class="btn small" data-action="board-report-resolve" data-id="'+esc(r.id)+'" data-decision="dismiss">忽略举报</button></div></article>').join(''):'<p class="small muted">暂无待处理举报。</p>';
  const pendingPanel=(boardReviewMode||pendingListings.length)?'<section class="panel"><h2>互助登记审核 <span class="count">'+pendingListings.length+'</span></h2>'+pendingListingBody+'</section>':'';
  const activeListings=state.boardActiveListings||[];
  const activeListingBody=activeListings.length?activeListings.map(l=>'<article class="review-card"><div class="review-card-head"><h3>'+esc(l.display||l.type||'互助登记')+'</h3>'+(l.resolution==='solved'?'<span class="tag green">已解决</span>':'<span class="tag green">已生效</span>')+'</div>'+listingThumb(l)+(listingDescription(l)?'<p>'+esc(listingDescription(l))+'</p>':'')+'<p class="small muted">发布者：'+esc(l.ownerName||'—')+' · '+esc(l.type||'')+' · '+esc(l.windowText||'')+' · 联系方式：'+esc(l.contact||'—')+'</p><div class="actions"><button class="btn danger small" data-action="board-admin-takedown" data-id="'+esc(l.id)+'">主动下架</button></div></article>').join(''):'<p class="small muted">暂无已生效的互助登记。</p>';
@@ -1334,7 +1432,7 @@ function kbCategoryRemoveModal(agent,name){
  if(!canKbUI()||!agent||!name)return;
  modal('删除分类',`<p>确认删除分类「${esc(name)}」？只有分类下没有资料时才能删除；有资料的分类，要先把资料改到别的分类。</p><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn danger" type="button" data-action="confirm-kb-cat-remove" data-agent="${esc(agent)}" data-name="${esc(name)}">确认删除</button></div>`);
 }
-async function loadBoard(){try{const data=await api('board');boardListings=data.listings||[];boardMine=Array.isArray(data.mine)?data.mine:[];boardInbox=Array.isArray(data.inbox)?data.inbox:[];if('reviewMode' in data)boardReviewMode=data.reviewMode===true;if('account' in data)account=data.account}catch(e){toast(e.message)}}
+async function loadBoard(){try{const data=await api('board');boardListings=data.listings||[];boardExpired=Array.isArray(data.expired)?data.expired:[];boardMine=Array.isArray(data.mine)?data.mine:[];boardInbox=Array.isArray(data.inbox)?data.inbox:[];if('reviewMode' in data)boardReviewMode=data.reviewMode===true;if('account' in data)account=data.account}catch(e){toast(e.message)}}
 function boardUnreadTotal(){return (Array.isArray(boardInbox)?boardInbox:[]).reduce((n,t)=>n+(Number(t.unread)||0),0)}
 async function refreshBoardQuietly(){
  if(!account||!['board','help','mine'].includes(route().page)||busy)return;
@@ -1347,10 +1445,10 @@ async function refreshBoardQuietly(){
   if(!value)return false;
   return el.tagName==='TEXTAREA'||value!==String(el.defaultValue||'').trim();
  }))return;
- const before=JSON.stringify({listings:boardListings,inbox:boardInbox});
+ const before=JSON.stringify({listings:boardListings,expired:boardExpired,inbox:boardInbox});
  try{
-  const data=await api('board');boardListings=data.listings||[];boardInbox=Array.isArray(data.inbox)?data.inbox:[];if('account' in data)account=data.account;
-  if(JSON.stringify({listings:boardListings,inbox:boardInbox})===before)return;
+  const data=await api('board');boardListings=data.listings||[];boardExpired=Array.isArray(data.expired)?data.expired:[];boardInbox=Array.isArray(data.inbox)?data.inbox:[];if('account' in data)account=data.account;
+  if(JSON.stringify({listings:boardListings,expired:boardExpired,inbox:boardInbox})===before)return;
   if(boardUnreadTotal()>0)toast('求助通达有 '+boardUnreadTotal()+' 条未读消息');
   render();
  }catch{}
@@ -1506,12 +1604,17 @@ document.addEventListener('change',async e=>{
   return;
  }
  if(e.target.id==='board-image'){
-  const input=e.target,file=input.files&&input.files[0],note=document.getElementById('board-image-note'),preview=document.getElementById('board-image-preview');
-  const clearPreview=()=>{if(preview){preview.removeAttribute('src');preview.classList.add('hidden')}};
-  if(!file){clearPreview();if(note)note.textContent='最多 1 张，支持常见图片格式，4 MB 以内。不要上传证件、人脸特写等敏感个人信息。';return}
-  if(file.size>4*1024*1024){input.value='';clearPreview();return toast('图片请小于 4 MB。')}
-  if(note)note.textContent='已选择 1 张。不要上传证件或人脸特写。';
-  if(preview&&typeof FileReader!=='undefined'){const reader=new FileReader();reader.onload=()=>{if(input.isConnected&&typeof reader.result==='string'){preview.src=reader.result;preview.classList.remove('hidden')}};reader.readAsDataURL(file)}
+  const input=e.target,note=document.getElementById('board-image-note'),files=[...(input.files||[])];
+  if(!files.length){clearBoardImagePreview();if(note)note.textContent=BOARD_IMAGE_NOTE;return}
+  for(const file of files){
+   let mime='';
+   try{mime=await classifyBoardFile(file)}catch{mime=''}
+   if(!input.isConnected)return;
+   if(!mime){input.value='';clearBoardImagePreview();if(note)note.textContent=BOARD_IMAGE_NOTE;return toast('有图片不是支持的格式，或超过 4 MB。请使用 JPEG、PNG、WebP、GIF 等，每张 4 MB 以内。')}
+  }
+  if(!input.isConnected)return;
+  renderBoardImagePreview([...input.files||[]]);
+  if(note)note.textContent='已选择 '+files.length+' 张。不要上传证件、人脸特写等敏感个人信息。';
   return;
  }
  if(e.target&&(e.target.id==='doc-file'||e.target.id==='kb-doc-file')){
@@ -1651,7 +1754,7 @@ document.addEventListener('click',async e=>{
  if(a.action==='suggest')return sendChat(a.value);
  if(a.action==='board-day'){setBoardDay(a.value==='tomorrow'?'tomorrow':'today');return}
  if(a.action==='board-hours'){applyBoardHours(a.value);return}
- if(a.action==='board-offer'){openOfferModal([{listingId:a.id,title:a.title,display:a.title,ownerName:a.owner,type:a.type,windowText:a.expires,image:a.image}]);return}
+ if(a.action==='board-offer'){let images=[];try{const parsed=JSON.parse(a.images||'[]');if(Array.isArray(parsed))images=parsed.filter(u=>listingImageUrl(u))}catch{}if(!images.length&&listingImageUrl(a.image))images=[listingImageUrl(a.image)];openOfferModal([{listingId:a.id,title:a.title,display:a.title,ownerName:a.owner,type:a.type,windowText:a.expires,image:images[0]||'',images}]);return}
  if(a.action==='board-thread'){try{const data=await api('board/thread?threadId='+encodeURIComponent(a.thread));applyResult(data);openDmModal(data.thread,null,a.thread)}catch(err){toast(err.message)}return}
  if(a.action==='board-refresh'){loadBoard().then(()=>{if(route().page==='board')render()});return}
  if(a.action==='board-report'){reportModal(a.id);return}
@@ -1788,19 +1891,22 @@ document.addEventListener('submit',async e=>{
   const button=f.querySelector('button[type=submit]');
   if(button)button.disabled=true;
   try{
-   let image='';
-   const file=f.querySelector('#board-image')?.files?.[0];
-   if(file){
-    if(file.size>4*1024*1024)throw new Error('图片请小于 4 MB。');
-    const up=await fetch('/api/board/image',{method:'POST',headers:{'Content-Type':file.type,'X-Campus-Client':'1'},body:file});
+   const images=[];
+   const files=[...(f.querySelector('#board-image')?.files||[])];
+   for(const file of files){
+    const mime=await classifyBoardFile(file);
+    if(!mime)throw new Error('有图片不是支持的格式，或超过 4 MB。请使用 JPEG、PNG、WebP、GIF 等，每张 4 MB 以内。');
+    const up=await fetch('/api/board/image',{method:'POST',headers:{'Content-Type':mime,'X-Campus-Client':'1'},body:file});
     let uploaded={};try{uploaded=await up.json()}catch{uploaded={}}
     if(!up.ok)throw new Error(uploaded.error||'图片上传失败。');
-    image=listingImageUrl(uploaded.image&&uploaded.image.url);
+    const image=listingImageUrl(uploaded.image&&uploaded.image.url);
     if(!image)throw new Error('图片上传失败。');
+    images.push(image);
    }
    const payload={type:get('type'),description:get('description'),contact:get('contact'),longTerm,windowMode:longTerm?'long':'span'};
-   if(image)payload.image=image;
+   if(images.length){payload.images=images;payload.image=images[0]}
    if(!longTerm){payload.windowDay=get('windowDay')||'today';payload.windowStartTime=get('windowStartTime');payload.windowEndTime=get('windowEndTime')}
+   clearBoardImagePreview();
    applyResult(await api('board/create',payload));
    toast(boardReviewMode?'已提交，等待管理员审核通过后才会生效':(longTerm?'已登记，长期有效，直到你下架':'已登记，只会在设定的时段内被匹配'));
    boardNeedsRefresh=true;render();

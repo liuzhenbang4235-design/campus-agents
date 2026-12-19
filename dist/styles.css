@@ -103,7 +103,9 @@
 .window-hours button.active{background:var(--fin-brand-50);color:var(--fin-brand-700);font-weight:700;border-color:var(--fin-brand-100)}
 #board-hours-note{margin:-4px 0 12px}
 .listing-thumb{width:72px;height:72px;object-fit:cover;border-radius:var(--fin-radius-ctl);border:1px solid var(--fin-border);display:block;background:var(--fin-soft)}
-.listing-shot{display:inline-block;margin:0 0 8px}
+.listing-shots{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.listing-shots:empty{display:none;margin:0}
+.listing-shot{display:inline-block;margin:0}
 .board-card{align-items:flex-start}
 .board-list{margin-top:18px}
 .board-list h2{margin-bottom:8px}
@@ -245,6 +247,7 @@ body:has(.shell-home){background:#07090f;overflow:hidden}
 }
 .board-page{display:flex;flex-direction:column}
 .board-page .board-list{order:2;margin-top:0}
+.board-page .board-expired{margin-top:18px}
 .board-page .board-list.panel,.board-page .board-inbox.panel{background:var(--fin-card);border:1px solid var(--fin-card-border);border-radius:var(--fin-radius-card);padding:var(--fin-space-5);box-shadow:var(--fin-shadow-card)}
 .board-page .board-register.panel{background:transparent;border:0;padding:0;box-shadow:none}
 .help-page .board-register.panel{background:var(--fin-card);border:1px solid var(--fin-card-border);border-radius:var(--fin-radius-card);padding:var(--fin-space-5);box-shadow:var(--fin-shadow-card)}
