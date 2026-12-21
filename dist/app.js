@@ -450,6 +450,151 @@ function setTheme(id){
  applyTheme();
 }
 theme=storedTheme();applyTheme();
+/* 新手引导：登录后首次进入平台时逐项介绍主要功能，可跳过；「通用 → 新手引导」随时重看。 */
+const TOUR_KEY='campus-tour-v1';
+const TOUR_PAGES=['gallery','board','help','mine','upload','team','kb','admin','chat'];
+let tour={active:false,index:0,steps:[],forcedMenu:false,root:null,pageHops:0};
+function tourStored(){
+ try{return typeof localStorage!=='undefined'&&localStorage.getItem(TOUR_KEY)==='done'}catch{return false}
+}
+function tourMark(){try{if(typeof localStorage!=='undefined')localStorage.setItem(TOUR_KEY,'done')}catch{}}
+function tourTarget(sel){
+ try{return typeof document.querySelector==='function'?document.querySelector(sel):null}catch{return null}
+}
+function tourSteps(){
+ const list=[
+  {title:'欢迎来到校集',text:'花 1 分钟带你认识平台的主要功能。随时可以点「跳过引导」，以后也能在左下角「通用 → 新手引导」里重看。'},
+  {title:'通达AI',text:'你的智能校园助手：校园生活、学习、办事的问题都能直接问。它会先查学校本地知识库，找不到再联网搜索。',target:'#site-menu .nav-link[href="#chat/affairs"]',aside:true},
+  {title:'直接提问',text:'在底部输入框写问题，按 Enter 或点右侧箭头发送。回答仅供参考，重要事项请以学校最新通知为准。',target:'#chat-form textarea',page:'chat'},
+  {title:'对话历史',text:'点左上角「历史」可以翻看以前的对话，也能新建对话、删除旧对话。',target:'.chat-history-toggle',page:'chat'},
+  {title:'助手团',text:'校园生活、校园学习、校园办事三个专项助手，只依据各自领域已审核的资料回答。',target:'#site-menu .nav-link[href="#gallery"]',aside:true},
+  {title:'互助通达',text:'看看同学们发布了哪些求助，点开一条就能了解情况、回应帮忙。',target:'#site-menu .nav-link[href="#board"]',aside:true},
+  {title:'求助通达',text:'遇到困难时在这里发布求助，可以设置生效时段；发布后在「我的求助」查看进展和同学私信。',target:'#site-menu .nav-link[href="#help"]',aside:true}
+ ];
+ if(isStudent())list.push({title:'资料贡献',text:'提交一份校园资料，经校集团队或管理员审核通过后加入知识库，帮到更多同学。',target:'#site-menu .nav-link[href="#upload"]',aside:true});
+ else{
+  list.push({title:'团队工作台',text:'在团队工作台创建和维护自己的 Agent，查看关联资料与审核进度。',target:'#site-menu .nav-link[href="#team"]',aside:true});
+  list.push({title:'知识库审核',text:'审核同学提交的资料，通过后进入知识库，供助手检索和引用。',target:'#site-menu .nav-link[href="#kb"]',aside:true});
+ }
+ if(isReviewerUI())list.push({title:'审核管理',text:'在审核管理里处理助手上线、资料复审和账号事务。',target:'#site-menu .nav-link[href="#admin"]',aside:true});
+ list.push({title:'通用与头像',text:'左下角「通用」可以切换浅色/深蓝主题、退出登录；右上角头像可以修改昵称和头像。想再看引导也在这里。',target:'.sidebar-general-title',aside:true});
+ return list;
+}
+function tourRoot(){
+ if(tour.root)return tour.root;
+ const body=typeof document!=='undefined'?document.body:null;
+ if(!body||typeof document.createElement!=='function'||typeof body.appendChild!=='function')return null;
+ let el=typeof document.getElementById==='function'?document.getElementById('tour-root'):null;
+ if(!el){el=document.createElement('div');el.id='tour-root';el.className='tour-root is-hidden';body.appendChild(el)}
+ tour.root=el;
+ return el;
+}
+function tourPlace(){
+ const st=tour.steps[tour.index];
+ if(!st||typeof document.getElementById!=='function')return;
+ const spot=document.getElementById('tour-spot'),card=document.getElementById('tour-card');
+ if(!spot||!card||!spot.style||!card.style)return;
+ const vw=Number(window.innerWidth)||0,vh=Number(window.innerHeight)||0;
+ const target=st.target?tourTarget(st.target):null;
+ const rect=target&&typeof target.getBoundingClientRect==='function'?target.getBoundingClientRect():null;
+ if(!rect||!vw||!vh||(!rect.width&&!rect.height)){
+  spot.className='tour-spot is-static';spot.style.cssText='';
+  card.className='tour-card is-center';card.style.cssText='';
+  return;
+ }
+ const pad=6;
+ spot.className='tour-spot';
+ spot.style.left=Math.max(4,rect.left-pad)+'px';
+ spot.style.top=Math.max(4,rect.top-pad)+'px';
+ spot.style.width=Math.max(0,rect.width+pad*2)+'px';
+ spot.style.height=Math.max(0,rect.height+pad*2)+'px';
+ if(vw<900){card.className='tour-card is-bottom';card.style.cssText='';return}
+ const w=Math.min(320,Math.max(200,vw-28));
+ card.className='tour-card';
+ card.style.cssText='';
+ card.style.width=w+'px';
+ const h=Number(card.offsetHeight)||190;
+ let left=st.aside?rect.right+16:Math.min(rect.left,vw-w-14);
+ left=Math.min(Math.max(14,left),Math.max(14,vw-w-14));
+ let top=rect.top-8;
+ if(st.aside){if(top+h>vh-14)top=Math.max(14,vh-h-14)}
+ else{
+  const below=rect.bottom+16,above=rect.top-h-16;
+  top=below+h<=vh-14?below:(above>=14?above:Math.max(14,vh-h-14));
+ }
+ card.style.left=left+'px';
+ card.style.top=Math.max(14,top)+'px';
+}
+function tourPaint(){
+ const root=tourRoot(),st=tour.steps[tour.index];
+ if(!root||!st)return;
+ const total=tour.steps.length,last=tour.index>=total-1;
+ root.className='tour-root';
+ root.setAttribute('role','dialog');
+ root.setAttribute('aria-modal','true');
+ root.setAttribute('aria-label','新手引导');
+ root.innerHTML='<div class="tour-spot is-static" id="tour-spot" aria-hidden="true"></div><section class="tour-card is-center" id="tour-card"><button type="button" class="tour-skip" data-action="tour-skip">跳过引导</button><p class="tour-count">'+(tour.index+1)+' / '+total+'</p><h2 class="tour-title">'+esc(st.title)+'</h2><p class="tour-text">'+esc(st.text)+'</p><div class="tour-actions">'+(tour.index>0?'<button type="button" class="btn small" data-action="tour-prev">上一步</button>':'')+'<button type="button" class="btn primary small" data-action="tour-next">'+(last?'完成':'下一步')+'</button></div></section>';
+ const app=typeof document.getElementById==='function'?document.getElementById('app'):null;
+ if(app&&typeof app.setAttribute==='function')app.setAttribute('inert','');
+ tourPlace();
+}
+function tourApply(){
+ if(!tour.active)return;
+ const st=tour.steps[tour.index];
+ if(!st)return tourFinish(true);
+ if(st.page&&route().page!==st.page&&tour.pageHops<3){tour.pageHops++;go(st.page,'affairs');return}
+ tour.pageHops=0;
+ if(st.target&&!tourTarget(st.target)){
+  tour.index++;
+  if(tour.index>=tour.steps.length)return tourFinish(true);
+  return tourApply();
+ }
+ const wantMenu=!!st.aside&&!navDocked();
+ if(wantMenu&&!menuOpen){tour.forcedMenu=true;setMenu(true);if(typeof setTimeout==='function')setTimeout(()=>{if(tour.active)tourPlace()},380)}
+ else if(!wantMenu&&tour.forcedMenu){tour.forcedMenu=false;setMenu(false);if(typeof setTimeout==='function')setTimeout(()=>{if(tour.active)tourPlace()},380)}
+ tourPaint();
+}
+function tourMove(dir){
+ if(!tour.active)return;
+ const total=tour.steps.length;
+ let i=tour.index+dir;
+ while(i>=0&&i<total){
+  const st=tour.steps[i];
+  if(!st.target||(st.page&&route().page!==st.page)||tourTarget(st.target)){tour.index=i;return tourApply()}
+  i+=dir;
+ }
+ if(i<0){tour.index=0;return tourApply()}
+ return tourFinish(true);
+}
+function tourFinish(done){
+ if(done)tourMark();
+ tour.active=false;tour.index=0;tour.steps=[];tour.pageHops=0;
+ const root=tour.root;
+ if(root){
+  root.innerHTML='';
+  root.className='tour-root is-hidden';
+  if(typeof root.removeAttribute==='function'){root.removeAttribute('role');root.removeAttribute('aria-modal');root.removeAttribute('aria-label')}
+ }
+ const app=typeof document.getElementById==='function'?document.getElementById('app'):null;
+ if(app&&typeof app.removeAttribute==='function')app.removeAttribute('inert');
+ if(tour.forcedMenu){tour.forcedMenu=false;setMenu(false)}
+}
+function tourStart(){
+ if(tour.active)return;
+ if(!account||account.mustChangePwd)return;
+ if(!TOUR_PAGES.includes(route().page))return;
+ if(!tourRoot())return;
+ tour.active=true;tour.index=0;tour.steps=tourSteps();tour.pageHops=0;tour.forcedMenu=false;
+ tourApply();
+}
+function tourAfterRender(){
+ if(tour.active){
+  if(!TOUR_PAGES.includes(route().page))return tourFinish(false);
+  return tourApply();
+ }
+ if(tourStored())return;
+ tourStart();
+}
 function sidebarGeneral(){
  const options=THEMES.map(t=>{
   const current=theme===t.id;
@@ -457,7 +602,8 @@ function sidebarGeneral(){
  }).join('');
  const panel=themePanelOpen?`<div class="theme-panel" id="theme-panel"><p class="theme-panel-label">主题外观</p>${options}</div>`:'';
  const logout=account?`<button type="button" class="nav-link sidebar-logout" data-action="auth-logout">${icon('logout')}<span>退出登录</span></button>`:'';
- return `<div class="sidebar-general"><button type="button" class="nav-title sidebar-general-title" data-action="theme-panel" aria-expanded="${themePanelOpen?'true':'false'}" aria-controls="theme-panel">${icon('gear')}<span>通用</span><span class="sidebar-general-caret" aria-hidden="true">${icon('chev')}</span></button>${panel}<nav class="nav sidebar-general-list" aria-label="通用">${logout}</nav></div>`;
+ const tourBtn=`<button type="button" class="nav-link sidebar-tour" data-action="tour-start">${icon('help')}<span>新手引导</span></button>`;
+ return `<div class="sidebar-general"><button type="button" class="nav-title sidebar-general-title" data-action="theme-panel" aria-expanded="${themePanelOpen?'true':'false'}" aria-controls="theme-panel">${icon('gear')}<span>通用</span><span class="sidebar-general-caret" aria-hidden="true">${icon('chev')}</span></button>${panel}<nav class="nav sidebar-general-list" aria-label="通用">${tourBtn}${logout}</nav></div>`;
 }
 function sidebarFoot(){
  if(isStudent())return `<div class="sidebar-bottom"><p class="sidebar-note">南邮通达学院</p></div>`;
@@ -1522,7 +1668,7 @@ function render(){
    }
   }).catch(()=>{boardBusy=false;boardNeedsRefresh=true})
  }
- updateBusy();syncPosterAutoplay(false)
+ updateBusy();syncPosterAutoplay(false);tourAfterRender()
 }
 function adminResetPasswordModal(id){modal('重置密码','<form id="admin-reset-form" data-id="'+esc(id)+'"><p class="small muted">留空会自动生成一次性初始密码。重置后旧会话立即失效，下次登录必须改密。</p><div class="field"><label for="admin-reset-pass">新初始密码</label><input id="admin-reset-pass" name="password" type="text" minlength="8" maxlength="72" placeholder="留空自动生成"></div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn danger" type="submit">确认重置</button></div></form>');}
 function modal(title,body){const d=document.getElementById('modal');d.innerHTML=`<div class="modal-inner"><div class="modal-head"><h2 id="dialog-title">${title}</h2><button class="close" aria-label="关闭弹窗" data-action="close">${icon('close')}</button></div>${body}</div>`;d.setAttribute('aria-labelledby','dialog-title');if(!d.open)d.showModal()}
@@ -1671,6 +1817,9 @@ document.addEventListener('gesturestart',blockPosterPinch,{passive:false,capture
 document.addEventListener('gesturechange',blockPosterPinch,{passive:false,capture:true});
 document.addEventListener('toggle',e=>{if(e.target.classList?.contains('published-fold'))publishedFoldOpen=e.target.open},true);
 document.addEventListener('click',async e=>{
+ const tourHit=e.target.closest?.('#tour-root [data-action]');
+ if(tourHit){const ta=tourHit.dataset.action;if(ta==='tour-next')tourMove(1);else if(ta==='tour-prev')tourMove(-1);else if(ta==='tour-skip')tourFinish(true);return}
+ if(tour.active)return;
  const menuBtn=e.target.closest?.('.menu-square');
  const inMenu=e.target.closest?.('#site-menu');
  const overlayNav=!navDocked();
@@ -1681,6 +1830,7 @@ document.addEventListener('click',async e=>{
  if(a.action==='enter-platform')return enterPlatform();
  if(a.action==='close'||a.action==='board-decline')return closeModal();
  if(a.action==='nav')return go(a.page);
+ if(a.action==='tour-start'){if(!account)return goLogin();themePanelOpen=false;render();return tourStart()}
  if(a.action==='theme-panel'){themePanelOpen=!themePanelOpen;return render()}
  if(a.action==='theme-set'){const next=a.value==='deepblue'?'deepblue':'light';setTheme(next);render();return toast('已切换为'+themeName(next))}
  if(a.action==='auth-open'){if(!account)goLogin();return}
@@ -1944,6 +2094,7 @@ document.addEventListener('submit',async e=>{
  if(f.id==='edit-doc-form')return perform({action:'editDoc',id:f.dataset.id,title:get('title'),source:get('source'),sourceUrl:get('sourceUrl'),publishedAt:get('publishedAt'),collectedAt:get('collectedAt'),sourceKind:get('sourceKind'),content:get('content')},'已修改并重新提交。');
 });
 document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&tour.active){e.preventDefault();return tourFinish(true)}
  if(e.key==='Escape'&&historyOpen&&!document.getElementById('modal')?.open){setHistoryOpen(false);return}
  if(e.key==='Escape'&&menuOpen){setMenu(false);return}
  if(e.target.matches?.('#chat-form textarea')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.target.form.requestSubmit()}

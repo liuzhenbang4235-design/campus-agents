@@ -587,3 +587,17 @@ body:has(.shell-home){background:#07090f;overflow:hidden}
 .dropzone-file[hidden]{display:none}
 .dropzone.has-file{border-style:solid;border-color:var(--fin-brand-500);background:var(--fin-card)}
 .dropzone .dropzone-input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:0;z-index:2}
+/* 新手引导：聚光灯只照亮当前功能，其余区域压暗；颜色全部走令牌，浅色与深蓝主题自动适配 */
+.tour-root{position:fixed;inset:0;z-index:100}
+.tour-root.is-hidden{display:none}
+.tour-spot{position:fixed;pointer-events:none;border-radius:var(--fin-radius-card);outline:2px solid var(--fin-brand-500);box-shadow:0 0 0 9999px rgba(8,12,18,.58);transition:left .2s ease,top .2s ease,width .2s ease,height .2s ease}
+.tour-spot.is-static{display:none}
+.tour-card{position:fixed;z-index:101;box-sizing:border-box;max-width:calc(100vw - 28px);padding:18px 20px;border:1px solid var(--fin-card-border);border-radius:var(--fin-radius-card);background:var(--fin-card);box-shadow:var(--fin-shadow-pop);color:var(--fin-ink-800)}
+.tour-card.is-center{left:50%;top:50%;transform:translate(-50%,-50%)}
+.tour-card.is-bottom{left:14px;right:14px;bottom:16px;width:auto}
+.tour-skip{position:absolute;top:10px;right:12px;padding:4px 6px;border:0;border-radius:var(--fin-radius-ctl);background:transparent;color:var(--fin-ink-400);font-size:var(--fin-text-xs);cursor:pointer}
+.tour-skip:hover{color:var(--fin-ink-700)}
+.tour-count{margin:0 0 6px;padding-right:64px;font-size:var(--fin-text-xs);font-weight:600;color:var(--fin-brand-500)}
+.tour-title{margin:0;font-size:var(--fin-text-md)}
+.tour-text{margin:8px 0 16px;font-size:var(--fin-text-sm);line-height:1.7;color:var(--fin-ink-600)}
+.tour-actions{display:flex;gap:8px;justify-content:flex-end}
