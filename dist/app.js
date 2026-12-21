@@ -203,25 +203,38 @@ function aiStatusNote(){const s=providerShort();return ai.configIssue?'模型 ID
 let state={version:2,agents:[],docs:[],audit:[],users:[],chats:{},account:null,boardReports:[]},demoIdentities=true,selfRegister=true;
 let account=null,boardListings=[],boardExpired=[],boardMine=[],boardInbox=[],boardReviewMode=false,boardBusy=false,boardNeedsRefresh=true,dmListingId=null,boardDateFilter='all',boardDateCustom='';
 let ai={ready:false,hasKey:false,model:'',usedToday:0},busy=false,pendingChat=null,chatErrors={},chatDrafts={},chatScrollEnd=false,conversations=[],activeConversationId=null;
-let conversationMessages=[],conversationLoading=false,conversationLoadingId='',conversationLoadFailedId='',historyOpen=false,historyCollapsed=false,newChatIntent=false,pinnedConversation=false,loadedConversationId='',conversationSeq=0,lastChatRouteKey='';
+let conversationMessages=[],conversationLoading=false,conversationLoadingId='',conversationLoadFailedId='',historyOpen=false,historyCollapsed=true,newChatIntent=false,pinnedConversation=false,loadedConversationId='',conversationSeq=0,lastChatRouteKey='';
+let historyQuery='',boardCategoryFilter='全部',boardSearchQuery='',boardExpiredExpanded=false;
 function identityKey(){return currentProfile+':'+(account?.studentId||'guest')}
 const HISTORY_NARROW_QUERY='(max-width:1080px)';
 function historyNarrow(){try{return !!(window.matchMedia&&window.matchMedia(HISTORY_NARROW_QUERY).matches)}catch{return false}}
+function syncAiSidebarDom(){
+ const narrow=historyNarrow();
+ const open=narrow?historyOpen:!historyCollapsed;
+ const shellEl=document.querySelector?.('.td-shell');
+ if(shellEl)shellEl.classList.toggle('sb-open',open);
+ const aside=document.getElementById('chat-history');
+ if(aside)aside.classList.toggle('open',open);
+ const backdrop=document.querySelector?.('.chat-history-backdrop');
+ if(backdrop)backdrop.classList.toggle('open',narrow&&historyOpen);
+ const toggle=document.querySelector?.('.td-sb-toggle');
+ if(toggle){
+  toggle.setAttribute('aria-expanded',open?'true':'false');
+  toggle.setAttribute('aria-label',open?'收起历史对话':'展开历史对话');
+  const tip=toggle.querySelector?.('.tip');
+  if(tip)tip.textContent=open?'收起历史对话':'展开历史对话';
+ }
+}
 function setHistoryOpen(open){
  historyOpen=!!open;
- const aside=document.getElementById('chat-history');
- const backdrop=document.querySelector?.('.chat-history-backdrop');
- if(aside){if(historyOpen)aside.classList.add('open');else aside.classList.remove('open')}
- if(backdrop){if(historyOpen)backdrop.classList.add('open');else backdrop.classList.remove('open')}
+ syncAiSidebarDom();
 }
 function setHistoryCollapsed(collapsed){
  historyCollapsed=!!collapsed;
- const section=document.querySelector?.('.chat-v2.has-history');
- if(section){if(historyCollapsed)section.classList.add('history-collapsed');else section.classList.remove('history-collapsed')}
- if(historyCollapsed)setHistoryOpen(false);
+ if(historyCollapsed)historyOpen=false;
+ syncAiSidebarDom();
 }
-const CHAT_V2_AGENTS=new Set(['life','study','affairs']);
-const chatV2Agent=id=>CHAT_V2_AGENTS.has(id);
+const chatV2Agent=id=>Boolean(id&&state.agents.some(a=>a.id===id&&a.status==='published'));
 function activeConversationStorageKey(agentId,scope){return 'chat:'+agentId+':'+(scope||'')+':active:'+identityKey()}
 function storedActiveConversation(agentId,scope){
  const aid=agentId||route().id,sc=scope===undefined?(route().source||''):scope;
@@ -266,7 +279,7 @@ function resetUserScopedState(){
  conversationMessages=[];conversationLoading=false;conversationLoadingId='';conversationLoadFailedId='';historyOpen=false;newChatIntent=false;pinnedConversation=false;loadedConversationId='';conversationSeq++;
  boardInbox=[];boardMine=[];boardNeedsRefresh=true;dmListingId=null;
  if(typeof resetPlaces==='function')resetPlaces();
- try{for(const aid of CHAT_V2_AGENTS)for(const sc of ['','gallery'])sessionStorage.removeItem(activeConversationStorageKey(aid,sc))}catch{}
+ try{for(const aid of new Set(['life','study','affairs',...state.agents.map(a=>a.id)]))for(const sc of ['','gallery'])sessionStorage.removeItem(activeConversationStorageKey(aid,sc))}catch{}
  if(document.getElementById('modal')?.open)closeModal();
 }
 // 当前路由入口（侧栏/助手团）对应的最新会话；避免把 A 助手/入口的 conversationId 带到 B。
@@ -276,16 +289,9 @@ function ensureActiveConversation(){
  const scope=r.source==='gallery'?'gallery':'';
  const active=activeConversationId?conversations.find(c=>c.id===activeConversationId&&c.agentId===r.id&&(chatV2Agent(r.id)?(c.scope||'')===scope:true)):null;
  if(active&&(r.id!=='affairs'||chatV2Agent(r.id)&&pinnedConversation||(active.scope||'')===scope))return;
- if(!chatV2Agent(r.id)){
-  const list=conversations.filter(c=>c.agentId===r.id&&(c.scope||'')===scope);
-  activeConversationId=list[0]?.id||null;
-  return;
- }
- const saved=storedActiveConversation(r.id,scope),savedConv=saved?conversations.find(c=>c.id===saved&&c.agentId===r.id&&(c.scope||'')===scope):null;
- if(savedConv){activeConversationId=saved;return}
- const list=conversations.filter(c=>c.agentId===r.id&&(c.scope||'')===scope);
- activeConversationId=list[0]?.id||null;
- if(activeConversationId)storeActiveConversation(activeConversationId,r.id,scope);else storeActiveConversation('',r.id,scope);
+ activeConversationId=null;
+ conversationMessages=[];
+ loadedConversationId='';
 }
 async function api(path,body){
  const response=await fetch('/api/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json','X-Campus-Client':'1'}:{},body:body?JSON.stringify(body):undefined});
@@ -403,7 +409,7 @@ const teamProfile={name:'校集团队',lens:'校园助手',blurb:'生活、办�
 const ours=a=>a&&(a.team==='t1'||a.team==='t2');
 const teamPack=()=>me().role==='team'?teamProfile:null;
 const teamName=id=>id?'校集团队':'';
-const productCrumb=()=>me().role==='team'?teamProfile.name:'校集';
+const productCrumb=()=>me().role==='team'?teamProfile.name:'TDHub';
 const statusLabel={draft:'草稿',pending:'待审核',published:'已上线',approved:'已入库',rejected:'已驳回',offline:'已下架'};
 const sourceKindLabel={official:'官方信息',experience:'个人信息',unknown:'未确认'};
 const DOC_SOURCE_FILTERS=[['official','官方信息'],['experience','个人信息'],['unknown','未确认'],['','来源未填写']];
@@ -412,10 +418,10 @@ const badge=s=>`<span class="tag ${['published','approved'].includes(s)?'green':
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('visible'),3500)}
 function route(){const parts=location.hash.slice(1).split('/');if(parts[0]==='collect'){history.replaceState(null,'','#upload');parts[0]='upload'}return {page:['home','gallery','board','help','mine','chat','upload','team','kb','admin','login'].includes(parts[0])?parts[0]:homePage(),id:parts[1]||'affairs',source:parts[2]==='gallery'?'gallery':''}}
 function go(page,id,source){const hash='#'+page+(id?'/'+id:'')+(source?'/'+source:'');if(location.hash===hash)render();else location.hash=hash}
-const titles={home:'校集',gallery:'找助手',board:'互助通达',help:'求助通达',mine:'我的求助',chat:'校园助手',upload:'资料贡献',team:'团队工作台',kb:'知识库审核',admin:'审核管理',login:'登录'};
+const titles={home:'TDHub',gallery:'找助手',board:'互助通达',help:'求助通达',mine:'我的求助',chat:'校园助手',upload:'资料贡献',team:'团队工作台',kb:'知识库审核',admin:'审核管理',login:'登录'};
 function pageTitle(r){
  if(r.page==='chat'){const a=state.agents.find(a=>a.id===r.id&&a.status==='published');return a?a.name:'校园助手'}
- return titles[r.page]||'校集';
+ return titles[r.page]||'TDHub';
 }
 function profileSelect(){if(!demoIdentities)return '';return `<select id="profile" aria-label="切换演示身份">${Object.entries(profiles).map(([k,p])=>`<option value="${k}" ${currentProfile===k?'selected':''}>${p.label}</option>`).join('')}</select>`}
 function accountControls(){return account?`<span class="tag blue">${esc(account.displayName||'同学')}</span>`:`<button class="btn small" type="button" data-action="auth-open">登录</button>`}
@@ -669,15 +675,56 @@ function entrySplash(){
  const prompt=coarsePointer()?'轻触屏幕进入平台':'点击任意处，或按任意键进入平台';
  return `<section class="poster-stage entry-stage" aria-roledescription="轮播" aria-label="平台入口"><div class="poster-frame tone-${item.tone} focus-${item.focus}" id="poster-frame"><img class="poster-photo" alt="" draggable="false" ${item.image?`src="${esc(item.image)}"`:''}><div class="poster-veil place-bottom align-center" aria-hidden="true"></div><button type="button" class="poster-hit" data-action="enter-platform" aria-label="进入平台"></button><p class="entry-prompt">${prompt}</p></div></section>`;
 }
+function tdBrandSvg(){
+ return '<svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round"><path d="M16 16 16 7.4M16 16 8.5 20.5M16 16 23.5 20.5"/></g><circle cx="16" cy="16" r="3.4" fill="white"/><circle cx="16" cy="6.8" r="2.6" fill="white"/><circle cx="8" cy="21" r="2.6" fill="white"/><circle cx="24" cy="21" r="2.6" fill="white"/><circle cx="16" cy="16" r="1.4" fill="#2844DB"/></svg>';
+}
+function tdTopbar(r){
+ const onAi=r.page==='chat'||r.page==='gallery';
+ const onHelp=['board','help','mine'].includes(r.page);
+ const onContrib=r.page==='upload';
+ const onTeam=r.page==='team';
+ const onKb=r.page==='kb';
+ const onAdmin=r.page==='admin';
+ const sbOpen=chatV2On(r)&&(historyNarrow()?historyOpen:!historyCollapsed);
+ const sbBtn=chatV2On(r)?`<button type="button" class="td-sb-toggle" data-action="toggle-ai-sidebar" aria-expanded="${sbOpen?'true':'false'}" aria-label="${sbOpen?'收起历史对话':'展开历史对话'}"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg><span class="tip">${sbOpen?'收起历史对话':'展开历史对话'}</span></button>`:'';
+ const segItems=[
+  {href:'#chat/affairs',active:onAi,label:'问 AI',svg:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg>'},
+  {href:'#board',active:onHelp,label:'同学互助',svg:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>'}
+ ];
+ if(isStudent()){
+  segItems.push({href:'#upload',active:onContrib,label:'资料贡献',svg:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>'});
+ }else{
+  segItems.push({href:'#team',active:onTeam,label:'团队工作台',svg:icon('team')});
+  if(canKbUI())segItems.push({href:'#kb',active:onKb,label:'知识库审核',svg:icon('book')});
+  if(isReviewerUI())segItems.push({href:'#admin',active:onAdmin,label:'审核管理',svg:icon('shield')});
+ }
+ const seg=`<nav class="td-seg${segItems.length>=4?' compact':''}" role="tablist" aria-label="主导航">${segItems.map(it=>`<a class="td-seg-btn${it.active?' active':''}" href="${it.href}" ${it.active?'aria-current="page"':''}>${it.svg}<span>${it.label}</span></a>`).join('')}</nav>`;
+ const displayName=account?.displayName||me().name||'同学';
+ const roleBadge=isSuperAdminUI()?'管理员':me().role==='team'?'团队':account?'同学':'演示';
+ const roleLinks=[];
+ roleLinks.push(`<a class="td-me-link${r.page==='mine'?' active':''}" href="#mine">${icon('file')}<span>我的求助</span></a>`);
+ roleLinks.push(`<a class="td-me-link${r.page==='gallery'?' active':''}" href="#gallery">${icon('grid')}<span>全部助手团</span></a>`);
+ if(!isStudent())roleLinks.push(`<a class="td-me-link${r.page==='team'?' active':''}" href="#team">${icon('team')}<span>团队工作台</span></a>`);
+ if(canKbUI())roleLinks.push(`<a class="td-me-link${r.page==='kb'?' active':''}" href="#kb">${icon('book')}<span>知识库审核</span></a>`);
+ if(isReviewerUI())roleLinks.push(`<a class="td-me-link${r.page==='admin'?' active':''}" href="#admin">${icon('shield')}<span>审核管理</span></a>`);
+ const accountActs=account
+  ?`<button type="button" class="td-me-link" data-action="open-profile">${icon('gear')}<span>修改昵称和头像</span></button><button type="button" class="td-me-link danger" data-action="auth-logout">${icon('logout')}<span>退出登录</span></button>`
+  :`<button type="button" class="td-me-link" data-action="auth-open">${icon('lock')}<span>登录 / 注册账号</span></button>`;
+ const demoBlock=demoIdentities?`<div class="td-me-demo"><label for="profile">切换演示身份</label>${profileSelect()}</div>`:'';
+ const meMenu=`<details class="td-me-menu"><summary class="td-me" aria-label="账号与菜单"><span class="td-avatar">${avatarContent()}</span><span class="td-me-name">${esc(displayName)}</span><span class="td-me-tag">${esc(roleBadge)}</span></summary><div class="td-me-panel"><div class="td-me-head"><strong>${esc(displayName)}</strong><small>${account?'已登录账号':esc(me().label)}</small></div><div class="td-me-group">${roleLinks.join('')}</div><div class="td-me-group">${accountActs}</div>${demoBlock}</div></details>`;
+ const themeBtn=`<button type="button" class="td-icon-btn" data-action="theme-toggle" aria-label="${theme==='deepblue'?'切换为白天模式':'切换为夜晚模式'}" title="${theme==='deepblue'?'切换为白天模式':'切换为夜晚模式'}"><svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-15.66 5.66-1.41 1.41m12.73-12.73-1.41 1.41"/></svg></button>`;
+ const postBtn=`<button type="button" class="td-btn td-btn-primary" data-action="open-publish-help"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>发布求助</span></button>`;
+ return `<header class="td-topbar"><div class="td-brand-cluster">${sbBtn}<a class="td-brand" href="#home" aria-label="TDHub 首页"><span class="td-brand-mark" aria-hidden="true">${tdBrandSvg()}</span><span class="td-brand-name">TDHub</span><span class="td-brand-sub">同学互助</span></a></div>${seg}<div class="td-top-actions">${themeBtn}${postBtn}${meMenu}</div></header>`;
+}
 function shell(content){
  const r=route();
  const entry=r.page==='home';
  const plain=r.page==='login';
  const chrome=!entry&&!plain;
- const aside=chrome?`<aside class="sidebar${menuOpen?' is-open':''}" id="site-menu" aria-hidden="${menuOpen?'false':'true'}" aria-label="菜单"><div class="menu-head"><a class="brand" href="#home" aria-label="回到首页"><span class="brand-mark" aria-hidden="true">集</span><small>同学互助</small></a><button type="button" class="sidebar-collapse" data-action="menu" aria-label="收起侧边栏" title="收起侧边栏">${icon('panelCollapse')}</button></div><div class="nav-title">${isStudent()?'常用':'导航'}</div><nav class="nav" aria-label="主导航">${navLinks(r.page,r.id,r.source)}</nav>${sidebarGeneral()}${sidebarFoot()}</aside>`:'';
- const top=chrome?`<header class="topbar"><div class="breadcrumb">${productCrumb()} <span>/ ${esc(pageTitle(r))}</span></div>${identityBar()}</header>`:'';
  const v2=chatV2On(r);
- return `<div class="shell${entry?' shell-home':''}${plain?' shell-plain':''}${chrome&&menuOpen?' menu-open':''}${v2?' shell-chat':''}">${chrome?menuButton():''}${aside}<div class="main">${top}<main class="content${v2?' chat-content':''}" id="main-content">${content}</main></div></div>`;
+ const sbOpen=v2&&(historyNarrow()?historyOpen:!historyCollapsed);
+ if(!chrome)return `<div class="shell${entry?' shell-home':''}${plain?' shell-plain':''}"><div class="main"><main class="content" id="main-content">${content}</main></div></div>`;
+ return `<div class="td-shell${v2?' on-ai':''}${sbOpen?' sb-open':''}">${tdTopbar(r)}<main class="td-main${v2?' td-main-ai':''}" id="main-content">${content}</main></div>`;
 }
 function heading(eye,title,sub,action=''){return `<div class="page-heading"><div>${eye?`<div class="eyebrow">${eye}</div>`:''}<h1>${title}</h1><p>${sub}</p></div>${action}</div>`}
 function gallery(){const pack=teamPack();const items=state.agents.filter(a=>a.status==='published'&&(category==='全部'||a.category===category)&&(!query||[a.name,a.description,teamName(a.team)].some(v=>v.includes(query))));return `${heading('','你的校园问题，从这里开始',pack?`${esc(pack.home)} 也可以先挑一个已上线助手。`:'挑一个校园助手，直接问就行。',`<button class="btn" data-action="nav" data-page="${isStudent()?'upload':'kb'}">${icon('plus')}${isStudent()?'贡献一份资料':'知识库审核'}</button>`)}<div class="toolbar"><div class="chips" role="group" aria-label="助手分类">${['全部','校园生活','学习资料','学校事务'].map(c=>`<button class="chip ${category===c?'active':''}" data-action="category" data-value="${c}">${c==='全部'?'全部助手':c}</button>`).join('')}</div><label class="search">${icon('search')}<input id="search" aria-label="搜索助手或团队" placeholder="搜索助手或团队" value="${esc(query)}"></label></div><div class="section-heading"><h2>发现校园助手</h2><span>${items.length} 个已上线助手</span></div><div class="cards">${items.map(a=>`<article class="agent-card"><div class="card-top"><div class="agent-icon ${a.color}">${icon(a.icon)}</div><span class="tag green">已审核上线</span></div><h3>${esc(a.name)}</h3><p>${esc(a.description)}</p><div><span class="tag">${a.category}</span></div><div class="team-line">${icon('team')}${teamName(a.team)}</div><div class="card-foot"><small>${state.docs.filter(d=>d.agent===a.id&&d.status==='approved').length} 份已审核资料</small><button class="btn text small" data-action="chat" data-id="${a.id}" data-source="gallery">开始对话 ${icon('arrow')}</button></div></article>`).join('')}</div>${!items.length?`<div class="empty"><p>${pack?esc(pack.emptySearch):'没有找到相关助手，试试其他分类或关键词。'}</p></div>`:''}<div class="bottom-note"><span>${icon('shield')} 回答仅供参考</span><span>${isStudent()?'重要事项请以学校最新通知为准':'公开资料与演示资料均经审核 · '+aiStatusNote()}</span></div>`}
@@ -799,12 +846,14 @@ function setBoardDay(value){
  document.querySelectorAll('[data-action="board-day"]').forEach(btn=>btn.classList.toggle('active',btn.dataset.value===value));
  const date=document.getElementById('board-date');
  if(date)date.value=(value==='today'||value==='tomorrow')?'':value;
- if(value!=='today'){setBoardHoursActive(null);updateBoardHoursNote('自定义时段')}
+ if(value!=='today')setBoardHoursActive(null);computeWindowPreview();
 }
 function setBoardMode(mode){
  const long=mode==='long';
  const span=document.getElementById('board-span');
  if(span)span.classList.toggle('hidden',long);
+ const longNote=document.getElementById('board-long-note');
+ if(longNote)longNote.classList.toggle('hidden',!long);
  ['board-start-time','board-end-time'].forEach(id=>{
   const el=document.getElementById(id);
   if(!el)return;
@@ -881,8 +930,9 @@ function boardDateGroups(list){
 function boardDateFilterBar(){
  const chips=[['all','全部日期'],['today','今天'],['week','近 7 天']];
  return '<div class="board-date-bar" role="group" aria-label="按发布日期筛选">'+
+  '<span class="board-date-label" style="font-size:12.5px;color:var(--td-muted,var(--muted,#64748b));white-space:nowrap">发布日期筛选：</span>'+
   chips.map(([value,label])=>'<button type="button" class="chip '+(boardDateFilter===value?'active':'')+'" data-action="board-date-filter" data-value="'+value+'">'+label+'</button>').join('')+
-  '<label class="board-date-pick" for="board-date-filter">选择日期<input id="board-date-filter" type="date" value="'+esc(boardDateCustom)+'"></label>'+
+  '<label class="board-date-pick" for="board-date-filter">按指定日期筛选<input id="board-date-filter" type="date" value="'+esc(boardDateCustom)+'"></label>'+
   (boardDateFilter==='custom'&&boardDateCustom?'<button type="button" class="chip" data-action="board-date-filter" data-value="all">清除</button>':'')+
   '</div>';
 }
@@ -1003,24 +1053,123 @@ function helpInboxSection(){
  if(!account||!Array.isArray(boardInbox)||!boardInbox.length)return '';
  return '<section class="panel board-inbox"><h2>别人发来的消息 <span class="count">'+boardUnreadTotal()+' 条未读</span></h2><p class="hint">同学通过「同意开聊」发来的私聊，只有你和对方能看到。<button class="btn text small" type="button" data-action="board-refresh">刷新</button></p>'+boardInbox.map(t=>'<article class="record board-thread"><div class="board-card-copy"><div class="board-card-kicker"><span class="tag blue">'+esc(t.listing?.type||'互助')+'</span> '+esc(t.listing?.display||'同学登记')+(t.unread>0?' <span class="tag amber">'+t.unread+' 条未读</span>':'')+'<span class="board-when">'+esc(String(t.last?.time||'').replace('T',' ').slice(0,16))+'</span></div><p class="board-card-text">'+esc(t.peer?.displayName||'同学')+' · '+esc(t.last?.text||'')+'</p></div><button class="btn small" type="button" data-action="board-thread" data-thread="'+esc(t.threadId)+'">打开对话</button></article>').join('')+'</section>';
 }
+function computeWindowPreview(){
+ const sEl=document.getElementById('board-start-time'),eEl=document.getElementById('board-end-time');
+ if(!sEl||!eEl||!sEl.value||!eEl.value)return;
+ const [sh,sm]=sEl.value.split(':').map(Number),[eh,em]=eEl.value.split(':').map(Number);
+ if(![sh,sm,eh,em].every(Number.isFinite))return;
+ let diff=(eh*60+em)-(sh*60+sm);
+ const nextDay=diff<=0;
+ if(nextDay)diff+=24*60;
+ const h=Math.floor(diff/60),m=diff%60;
+ const dur=(h?h+' 小时':'')+(m?(h?' ':'')+m+' 分钟':'');
+ const day=document.getElementById('board-window-day')?.value||'today';
+ const dayTag=day==='today'?'今天':day==='tomorrow'?'明天':day;
+ updateBoardHoursNote('当前时段：'+dayTag+' '+sEl.value+'—'+(nextDay?'次日 ':'')+eEl.value+'（'+dur+'）');
+}
+function boardFormBodyHtml(logged){
+ const nowParts=shanghaiParts(Date.now()),laterParts=shanghaiParts(Date.now()+2*3600000);
+ const startClock=nowParts.hour+':'+nowParts.minute,endClock=laterParts.hour+':'+laterParts.minute;
+ if(!logged)return '<div class="td-modal-body"><p class="board-quiet" style="margin:8px 0 18px">登录后即可发布求助。提问和浏览广场不用登录。</p><div class="modal-actions"><button class="btn" type="button" data-action="close">先逛逛</button><button class="btn primary" type="button" data-action="board-help-login">去登录</button></div></div>';
+ return '<form id="board-form" class="td-board-form"><div class="td-m-body">'+
+  '<div class="field"><label for="board-type">类型 <span class="required">*</span></label><select id="board-type" name="type" required><option value="" disabled selected>请选择类型</option>'+BOARD_TYPE_OPTIONS.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('')+'</select></div>'+
+  '<fieldset class="alarm-window td-period-box"><legend>'+icon('clock')+' 生效时段</legend>'+
+  '<div class="window-mode" role="radiogroup" aria-label="生效时段"><label class="window-choice"><input type="radio" name="windowMode" value="long"><span>长期有效</span></label><label class="window-choice"><input type="radio" name="windowMode" value="span" checked><span>指定时段</span></label></div>'+
+  '<p id="board-long-note" class="td-long-note hidden">该求助将长期展示在广场中，直到你手动标记已解决或下架。</p>'+
+  '<div id="board-span"><div class="window-days" role="group" aria-label="哪一天"><button type="button" class="chip active" data-action="board-day" data-value="today">今天</button><button type="button" class="chip" data-action="board-day" data-value="tomorrow">明天</button><label class="chip window-pick" for="board-date">选一天</label><input id="board-date" name="windowDate" type="date" aria-label="选一天"></div>'+
+  '<input type="hidden" id="board-window-day" name="windowDay" value="today">'+
+  '<div class="form-grid window-clocks"><div class="field"><label for="board-start-time">开始</label><input id="board-start-time" name="windowStartTime" type="time" required value="'+esc(startClock)+'"></div><div class="field"><label for="board-end-time">结束</label><input id="board-end-time" name="windowEndTime" type="time" required value="'+esc(endClock)+'"></div></div>'+
+  '<p class="small muted alarm-note">时间为北京时间。结束不晚于开始时，算到第二天。超过 90 天请改选长期有效。</p>'+
+  '<div class="window-hours"><span class="small muted">从现在起</span>'+[2,4,8,24].map(h=>'<button type="button" class="'+(h===2?'active':'')+'" data-action="board-hours" data-value="'+h+'">'+h+' 小时</button>').join('')+'</div>'+
+  '<p id="board-hours-note" class="td-period-preview" aria-live="polite">当前时段：今天 '+startClock+'—'+endClock+'（2 小时）</p></div></fieldset>'+
+  '<div class="field"><label for="board-desc">说明 <span class="required">*</span></label><textarea id="board-desc" name="description" required maxlength="800" rows="4" placeholder="说清楚时间、地点或具体需求，方便同学直接来帮你"></textarea></div>'+
+  '<div class="field"><label for="board-contact">联系方式（自愿公开，可选）</label><input id="board-contact" name="contact" maxlength="80" placeholder="例如 QQ / 微信 / 手机号，不填也能站内互动"></div>'+
+  '<div class="field"><label for="board-image">放图片（可选）</label><input id="board-image" name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,image/x-icon,.bmp,.avif,.ico" multiple><div id="board-image-preview" class="listing-shots"></div><small id="board-image-note">'+BOARD_IMAGE_NOTE+'</small></div>'+
+  '</div><div class="td-m-foot"><button class="btn" type="button" data-action="close">取消</button><button class="btn primary" type="submit">'+icon('plus')+'提交登记</button></div></form>';
+}
+function openPublishHelpModal(){
+ const logged=!!account;
+ const sub=logged?'<p class="td-nick-line">当前昵称：<b>'+esc(account.displayName||'同学')+'</b></p>':'';
+ const d=document.getElementById('modal');
+ d.classList.add('modal-v2');
+ d.innerHTML='<div class="modal-inner modal-v2-inner"><div class="modal-head"><div><h2 id="dialog-title">发布求助</h2>'+sub+'</div><button class="close" aria-label="关闭弹窗" data-action="close">'+icon('close')+'</button></div>'+boardFormBodyHtml(logged)+'</div>';
+ d.setAttribute('aria-labelledby','dialog-title');
+ if(!d.open)d.showModal();
+}
+function boardTypeClass(type){
+ const map={'快递':'express','闲置书':'book','二手物品':'second','陪诊':'clinic','代办':'errand','摄影':'photo'};
+ return map[type]||'other';
+}
+function tdListingThumbs(l){
+ const urls=listingImageUrls(l);
+ if(!urls.length)return '';
+ const one=urls.length===1;
+ const shown=urls.slice(0,3);
+ const extra=urls.length-3;
+ return '<div class="td-thumbs'+(one?' one':'')+'">'+shown.map((u,i)=>{
+  const badge=i===2&&extra>0?'<span class="td-more-badge">+'+extra+'</span>':'';
+  return '<div class="td-th"><img src="'+esc(u)+'" alt="求助配图" loading="lazy">'+badge+'</div>';
+ }).join('')+'</div>';
+}
+function tdHelpCard(l){
+ const when=esc(listingWhen(l));
+ const type=esc(l.type||'其他');
+ const tcls=boardTypeClass(l.type);
+ const headline=esc(listingHeadline(l));
+ const text=esc(listingDescription(l));
+ const who=String(l.ownerName||'同学').trim();
+ const init=esc(who.slice(0,1)||'同');
+ const created=boardCreatedLabel(l);
+ return '<article class="td-help-card" data-id="'+esc(l.id)+'"><div class="td-help-card-body">'+
+  '<div class="td-help-card-top"><span class="td-cat-tag t-'+tcls+'">'+type+'</span>'+boardHelpBadge(l)+'</div>'+
+  '<h3>'+headline+'</h3>'+
+  (text?'<p class="td-help-desc">'+text+'</p>':'')+
+  tdListingThumbs(l)+
+  '<div class="td-help-meta"><span>'+icon('clock')+when+'</span>'+(created?'<span>发布于 '+esc(created)+'</span>':'')+'</div>'+
+  '<div class="td-help-card-foot"><span class="td-by"><i>'+init+'</i>'+esc(who)+'</span><button class="td-btn td-btn-soft" type="button" data-action="board-detail" data-id="'+esc(l.id)+'" data-context="board">查看详情</button></div>'+
+ '</div></article>';
+}
 function boardExpiredSection(){
  const list=Array.isArray(boardExpired)?boardExpired:[];
  if(!list.length)return '';
- return '<section class="panel board-list board-expired" id="board-expired"><h2>已过期 <span class="count">'+list.length+'</span></h2><p class="board-quiet">这些是同学以前发布、现已过期的求助，仅供查看。</p>'+list.map(l=>listingCard(l,'expired')).join('')+'</section>';
+ const shown=boardExpiredExpanded?list:list.slice(0,3);
+ const rows=shown.map(l=>{
+  const type=esc(l.type||'其他'),tcls=boardTypeClass(l.type);
+  return '<div class="td-hitem"><span class="td-cat-tag t-'+tcls+'">'+type+'</span><div class="td-hitem-main"><strong>'+esc(listingHeadline(l))+'</strong>'+(listingDescription(l)?'<span>'+esc(listingDescription(l))+'</span>':'')+'</div><span class="td-hitem-when">'+esc(boardCreatedLabel(l)||listingWhen(l))+'</span><span class="td-hitem-done">已过期</span></div>';
+ }).join('');
+ const toggle=list.length>3?'<div class="td-history-more"><button type="button" class="td-btn td-btn-ghost" data-action="board-expired-toggle">'+(boardExpiredExpanded?'收起历史求助':'展开全部 '+list.length+' 条历史求助')+'</button></div>':'';
+ return '<section class="td-history" id="board-expired"><div class="td-history-head"><h2>以前发布的求助 <span class="count">'+list.length+'</span></h2><span>现已过期，仅供查看</span></div><div class="td-hlist">'+rows+'</div>'+toggle+'</section>';
+}
+function tdBoardFiltered(list){
+ let rows=boardFilteredListings(list);
+ if(boardCategoryFilter&&boardCategoryFilter!=='全部')rows=rows.filter(l=>(l.type||'其他')===boardCategoryFilter);
+ const q=boardSearchQuery.trim().toLowerCase();
+ if(q)rows=rows.filter(l=>[l.type,l.title,l.display,l.description,l.ownerName].some(v=>String(v||'').toLowerCase().includes(q)));
+ return rows;
 }
 function boardPage(){
- return '<div class="board-page">'+heading('','互助通达','同学们发布的求助信息。点开一条，了解情况后和同学一起解决。',`<a class="btn primary" href="#help">${icon('plus')}发布求助</a>`)+boardListSection()+boardExpiredSection()+'</div>';
+ const list=Array.isArray(boardListings)?boardListings:[];
+ const exp=Array.isArray(boardExpired)?boardExpired:[];
+ const filtered=tdBoardFiltered(list);
+ const cats=['全部',...BOARD_TYPE_OPTIONS];
+ const unread=boardUnreadTotal();
+ const toolbar='<div class="td-help-toolbar"><div class="td-filters" role="group" aria-label="按类型筛选">'+cats.map(c=>'<button type="button" class="'+(boardCategoryFilter===c?'active':'')+'" data-action="board-cat" data-value="'+esc(c)+'">'+esc(c)+'</button>').join('')+'</div><div class="td-help-right-tools"><label class="td-search">'+icon('search')+'<input id="board-search" type="search" aria-label="搜索求助" placeholder="搜索求助关键词…" value="'+esc(boardSearchQuery)+'"></label></div></div>'+
+  '<div class="td-date-row">'+boardDateFilterBar()+'</div>';
+ const grid=filtered.length
+  ?'<div class="td-card-grid">'+filtered.map(tdHelpCard).join('')+'</div>'
+  :(list.length?'<div class="td-empty"><p>当前筛选下没有正在生效的求助。</p><button type="button" class="td-btn td-btn-ghost" data-action="board-reset-filters">清除筛选</button></div>':'<div class="td-empty">'+icon('board')+'<p>眼下没有正在生效的互助。有需要？点右上角「发布求助」发一条吧。</p><button type="button" class="td-btn td-btn-primary" data-action="open-publish-help">'+icon('plus')+'发布求助</button></div>');
+ return '<div class="td-help-wrap"><div class="td-help-head"><div><h1>同学互助广场</h1><p>同学发布、同学来帮 · 隐私自愿公开</p></div><div class="td-help-head-right"><div class="td-help-stats"><span><b>'+list.length+'</b> 正在生效</span><span><b>'+exp.length+'</b> 历史求助</span></div>'+(account?'<a class="td-btn td-btn-ghost" href="#mine">我的求助'+(unread?' <span class="td-dot-count">'+unread+'</span>':'')+'</a>':'')+'</div></div>'+toolbar+grid+boardExpiredSection()+'</div>';
 }
 function helpPage(){
  const logged=!!account;
- return '<div class="board-page help-page">'+heading('','求助通达','把你的问题写下来，同学看到后会来帮你。',`<a class="btn" href="#board">${icon('board')}看看同学们的求助</a>`)+helpRegisterSection(logged)+helpInboxSection()+'</div>';
+ return '<div class="td-help-wrap td-help-narrow"><div class="td-help-head"><div><h1>发布求助</h1><p>把你的问题写下来，同学看到后会来帮你。</p></div><a class="td-btn td-btn-ghost" href="#board">'+icon('board')+'返回互助广场</a></div>'+helpRegisterSection(logged)+helpInboxSection()+'</div>';
 }
 function myRequestsPage(){
  const logged=!!account;
  const mine=Array.isArray(boardMine)?boardMine:[];
- if(!logged)return '<div class="board-page my-page">'+heading('','我的求助','登录后查看你发布过的求助和解决情况。')+'<section class="panel"><p class="board-quiet">还没有登录。登录后才能查看自己的求助。</p><p><button class="btn primary" type="button" data-action="auth-open">去登录</button></p></section></div>';
- const body=mine.length?mine.map(l=>listingCard(l,'mine')).join(''):'<div class="empty board-empty">'+icon('board')+'<p class="board-quiet">你还没有发布过求助。去「求助通达」发布一条。</p><button type="button" class="btn small" data-action="nav" data-page="help">'+icon('plus')+'去发布求助</button></div>';
- return '<div class="board-page my-page">'+heading('','我的求助','看看你发布过的求助，以及现在有没有同学来帮忙。',`<a class="btn primary" href="#help">${icon('plus')}发布求助</a>`)+'<section class="panel board-list" id="my-list"><h2>我发布的求助'+(mine.length?' <span class="count">'+mine.length+'</span>':'')+'</h2>'+body+'</section></div>';
+ if(!logged)return '<div class="td-help-wrap td-help-narrow"><div class="td-help-head"><div><h1>我的求助</h1><p>登录后查看你发布过的求助和解决情况。</p></div><a class="td-btn td-btn-ghost" href="#board">返回广场</a></div><section class="panel"><p class="board-quiet">还没有登录。登录后才能查看自己的求助。</p><p style="margin-top:12px"><button class="btn primary" type="button" data-action="auth-open">去登录</button></p></section></div>';
+ const body=mine.length?mine.map(l=>listingCard(l,'mine')).join(''):'<div class="empty board-empty">'+icon('board')+'<p class="board-quiet">你还没有发布过求助。</p><button type="button" class="btn small" data-action="open-publish-help">'+icon('plus')+'发布一条求助</button></div>';
+ return '<div class="td-help-wrap td-help-narrow"><div class="td-help-head"><div><h1>我的求助</h1><p>查看你发布过的求助，以及现在有没有同学来帮忙。</p></div><button type="button" class="td-btn td-btn-primary" data-action="open-publish-help">'+icon('plus')+'发布求助</button></div><section class="panel board-list" id="my-list"><h2>我发布的求助'+(mine.length?' <span class="count">'+mine.length+'</span>':'')+'</h2>'+body+'</section>'+helpInboxSection()+'</div>';
 }
 function boardFindListing(listingId){
  const id=String(listingId||'');
@@ -1120,9 +1269,9 @@ function upload(){
   const agentName=esc(state.agents.find(a=>a.id===d.agent)?.name||'助手');
   const reason=d.status==='rejected'&&d.reason?`<div class="reason">驳回原因：${esc(d.reason)}</div>`:'';
   const resubmit=d.status==='rejected'?`<button class="btn text small" data-action="edit-doc" data-id="${d.id}">修改并重新提交</button>`:'';
-  return `<div class="record"><div><p>${esc(d.title)}</p><small>${esc(d.date)} · ${agentName}</small>${reason}<button class="btn text small" data-action="view-doc" data-id="${d.id}">查看内容</button>${resubmit}</div>${contributeStatus(d)}</div>`;
- }).join(''):empty('还没有提交过资料。');
- return `${heading('','让你的资料，帮助更多同学','提交一份有用的知识，由校集团队或管理员审核后加入对应助手。')}<div class="two-col"><section class="panel"><h2>提交资料</h2><p class="muted small" style="margin:7px 0 23px">仅使用公开或虚构内容，不要提交真实个人信息。</p><form id="upload-form"><div class="field"><label for="doc-title">标题 <span class="required">*</span></label><input id="doc-title" name="title" required maxlength="80" placeholder="例如：图书馆借阅指南（示例）"></div><div class="form-grid"><div class="field"><label for="doc-agent">助手 <span class="required">*</span></label><select id="doc-agent" name="agent" required>${agents.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></div><div class="field"><label for="doc-source">来源 <span class="required">*</span></label><input id="doc-source" name="source" required maxlength="150" placeholder="例如：学校公开通知 / 虚构示例"></div></div><div class="field"><label for="doc-content">正文 <span class="required">*</span></label>${docDropzone('doc-file','file-note')}<textarea id="doc-content" name="content" required maxlength="20000" rows="6" placeholder="填写需要审核的文字。选择 TXT / MD 后会自动填入；PDF / Word 请把摘要粘贴到这里。"></textarea><small>PDF / Word 不会被解析，请自行粘贴摘要。</small></div>${sourceFields({},'source-meta',{collapsed:true})}<label class="check"><input type="checkbox" name="consent" required><span>我确认资料可公开分享，不含敏感信息；审核后允许把相关片段发送至云端 AI。</span></label><button class="btn primary" type="submit">${icon('upload')}提交审核</button></form></section><aside class="stack"><section class="panel"><h2>资料如何成为知识？</h2><ol class="steps"><li><span class="step-no">1</span><div><strong>提交资料</strong><p>选择助手，补充内容与来源。</p></div></li><li><span class="step-no">2</span><div><strong>校集团队或管理员审核</strong><p>检查内容、来源与分享范围。</p></div></li><li><span class="step-no">3</span><div><strong>通过后入库</strong><p>在本地建立检索片段，供助手查找与引用。</p></div></li></ol></section><section class="panel"><h2>我的提交 <span class="count">${mine.length}</span></h2>${rows}</section></aside></div>`;
+  return `<div class="td-ritem"><div class="td-ritem-main"><span class="rt">${esc(d.title)}</span><span class="ra">${esc(d.date)} · ${agentName}</span>${reason}</div><div class="td-ritem-acts"><button class="btn text small" data-action="view-doc" data-id="${d.id}">查看</button>${resubmit}${contributeStatus(d)}</div></div>`;
+ }).join(''):'<div class="td-ritem-empty">还没有提交过资料。</div>';
+ return `<div class="cv2"><section class="cv2-card" aria-labelledby="cv2Title"><h1 class="cv2-title" id="cv2Title">提交资料</h1><p class="cv2-sub">仅使用公开或虚构内容，不要提交真实个人信息。</p><form id="upload-form"><div class="field"><label for="doc-title">标题 <span class="required">*</span></label><input id="doc-title" name="title" required maxlength="80" placeholder="例如：图书馆借阅指南（示例）"></div><div class="cv2-two"><div class="field"><label for="doc-agent">助手 <span class="required">*</span></label><select id="doc-agent" name="agent" required>${agents.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></div><div class="field"><label for="doc-source">来源 <span class="required">*</span></label><input id="doc-source" name="source" required maxlength="150" placeholder="例如：学校公开通知 / 虚构示例"></div></div><div class="field"><label for="doc-content">正文 <span class="required">*</span></label>${docDropzone('doc-file','file-note')}<textarea id="doc-content" name="content" required maxlength="20000" rows="5" placeholder="填写需要审核的文字。选择 TXT / MD 后会自动填入；PDF / Word 请把摘要粘贴到这里。"></textarea><small>PDF / Word 不会被解析，请自行粘贴摘要。</small></div>${sourceFields({},'source-meta',{collapsed:true})}<label class="check cv2-consent"><input type="checkbox" name="consent" required><span>我确认资料可公开分享，不含敏感信息；审核后允许把相关片段发送至云端 AI。</span></label><div class="cv2-foot"><button class="btn primary" type="submit">${icon('upload')}提交审核</button></div></form></section><details class="cv2-recent"><summary>查看最近提交记录（${mine.length} 条）</summary><div class="td-rlist">${rows}</div></details></div>`;
 }
 function teamQuick(pack,agents){
  const domainOrder=['life','affairs','study'];
@@ -1169,7 +1318,7 @@ function chat(){
  const prefill=chatDrafts[draftKey]||'';
  const docs=state.docs.filter(d=>d.agent===id&&d.status==='approved');
  const scopedConversations=conversations.filter(c=>c.agentId===id&&(c.scope||'')===source);
- const messages=chatV2Agent(id)?(scopedConversations.length?conversationMessages:(state.chats[currentProfile+':'+scopeKey]||[])):(state.chats[currentProfile+':'+scopeKey]||[]);
+ const messages=chatV2Agent(id)?(activeConversationId?conversationMessages:[]):(state.chats[currentProfile+':'+scopeKey]||[]);
  const suggestions=knowledgeOnly
   ?(id==='life'?['图书馆几点开放？','快递在哪里拿？','宿舍有没有空调和热水？','保卫处报警电话是多少？']
    :id==='study'?['平均学分绩点怎么算？','挂科后是补考还是重修？','体育课怎么选？','英语四级和免修怎么申请？']
@@ -1185,8 +1334,8 @@ function chat(){
  heading('',esc(a.name),webFirst?'直接联网搜索。':(id==='affairs'&&webReady?'优先查知识库；没有结果会联网搜索。':'直接问就行，回答仅供参考。'))+
  chatStatusBanner()+
  '<div class="chat-layout solo"><section class="chat-box"><div class="chat-head"><div class="agent-icon '+a.color+'">'+icon(a.icon)+'</div><div><h2>'+esc(a.name)+'</h2>'+(isStudent()?'':'<small>'+docs.length+' 份已审核资料</small>')+'</div></div>'+
- '<div class="messages" id="messages" role="log" aria-label="对话记录"><div class="message"><span class="mini-avatar">集</span><div class="bubble">你好！可以问知识问题、制定学习计划，或咨询校园事务。'+(webFirst?'我会直接联网搜索。':(id==='affairs'&&webReady?'会结合已有资料和联网搜索回答。':'回答仅供参考。'))+'重要事项请以学校最新通知为准；每条问题独立处理。</div></div>'+
- messages.map(m=>'<div class="message '+(m.role==='user'?'user':'')+'"><span class="mini-avatar">'+(m.role==='user'?'我':'集')+'</span><div class="bubble'+(m.role==='user'?'':' rich')+'">'+(m.role==='user'?'':modeTag(m))+(m.role==='user'?esc(m.text):formatBubble(displayAnswer(m)))+'</div></div>').join('')+
+ '<div class="messages" id="messages" role="log" aria-label="对话记录"><div class="message"><span class="mini-avatar"><svg class="tdhub-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 16 16 7.6M16 16 8.7 20.4M16 16 23.3 20.4"/></g><circle cx="16" cy="16" r="3.3" fill="currentColor"/><circle cx="16" cy="7" r="2.5" fill="currentColor"/><circle cx="8" cy="20.8" r="2.5" fill="currentColor"/><circle cx="24" cy="20.8" r="2.5" fill="currentColor"/><circle cx="16" cy="16" r="1.4" fill="var(--fin-brand-500)"/></svg></span><div class="bubble">你好！可以问知识问题、制定学习计划，或咨询校园事务。'+(webFirst?'我会直接联网搜索。':(id==='affairs'&&webReady?'会结合已有资料和联网搜索回答。':'回答仅供参考。'))+'重要事项请以学校最新通知为准；每条问题独立处理。</div></div>'+
+ messages.map(m=>'<div class="message '+(m.role==='user'?'user':'')+'"><span class="mini-avatar">'+(m.role==='user'?'我':'<svg class="tdhub-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 16 16 7.6M16 16 8.7 20.4M16 16 23.3 20.4"/></g><circle cx="16" cy="16" r="3.3" fill="currentColor"/><circle cx="16" cy="7" r="2.5" fill="currentColor"/><circle cx="8" cy="20.8" r="2.5" fill="currentColor"/><circle cx="24" cy="20.8" r="2.5" fill="currentColor"/><circle cx="16" cy="16" r="1.4" fill="var(--fin-brand-500)"/></svg>')+'</span><div class="bubble'+(m.role==='user'?'':' rich')+'">'+(m.role==='user'?'':modeTag(m))+(m.role==='user'?esc(m.text):formatBubble(displayAnswer(m)))+'</div></div>').join('')+
  (pendingChat?.aid===id&&(pendingChat.scope||'')===source?'<div class="message user"><div class="bubble">'+esc(pendingChat.question)+'</div></div><div class="message"><div class="bubble" role="status">'+(ai.ready?(webFirst?'正在联网检索…':'正在查资料或联网检索…'):'正在查找已有资料…')+'</div></div>':'')+'</div>'+
  '<div class="suggestions">'+suggestions.map(s=>'<button data-action="suggest" data-value="'+s+'">'+s+'</button>').join('')+'</div><div class="composer">'+(chatErrors[scopeKey]?'<div class="reason" role="alert">'+esc(chatErrors[scopeKey])+'（没有生成成功回答，可重试）</div>':'')+
  '<form id="chat-form"><textarea name="question" aria-label="输入问题" placeholder="'+askPlaceholder+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><button class="btn primary" type="submit">发送 '+icon('arrow')+'</button></form>'+(me().role==='admin'?'<p>Enter 发送，Shift + Enter 换行。</p>':'')+'</div></section></div>';
@@ -1221,9 +1370,12 @@ function scheduleStreamPaint(){
  streamPaintTimer=setTimeout(()=>{streamPaintTimer=null;paintStreamBubble()},50);
 }
 function chatHistoryPanel(agentId,scope){
- const items=conversations.filter(c=>c.agentId===agentId&&(c.scope||'')===scope);
- if(conversationLoading&&!items.length)return '<p class="chat-history-empty">正在加载历史…</p>';
- if(!items.length)return '<div class="chat-history-empty">还没有对话记录<p>在下方输入问题，发送后会出现在这里。</p></div>';
+ const allItems=conversations.filter(c=>c.agentId===agentId&&(c.scope||'')===scope);
+ const q=historyQuery.trim().toLowerCase();
+ const items=q?allItems.filter(c=>String(c.title||'新对话').toLowerCase().includes(q)):allItems;
+ if(conversationLoading&&!allItems.length)return '<p class="chat-history-empty">正在加载历史…</p>';
+ if(!allItems.length)return '<div class="chat-history-empty">还没有对话记录<p>在下方输入问题，发送后会出现在这里。</p></div>';
+ if(!items.length)return '<div class="chat-history-empty">没有匹配的对话<p>换个关键词试试。</p></div>';
  const groups=[{label:'今天',items:[]},{label:'最近 7 天',items:[]},{label:'更早',items:[]}];
  items.slice().sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).forEach(c=>groups[conversationGroupIndex(c.updatedAt)].items.push(c));
  return groups.filter(g=>g.items.length).map(g=>'<div class="chat-history-group"><p>'+g.label+'</p>'+g.items.map(c=>{
@@ -1284,22 +1436,26 @@ function chatV2Page(a,{source,scopeKey,prefill,webReady,webFirst,docs,messages,s
  const loading=conversationLoading;
  const waiting=Boolean(pendingChat&&pendingChat.aid===a.id&&(('conversationId' in pendingChat)?(pendingChat.conversationId||null)===(activeConversationId||null):(pendingChat.scope||'')===source));
  const errorKey=chatDraftKey(scopeKey);
- const suggest=s=>'<button type="button" data-action="suggest" data-value="'+esc(s)+'">'+esc(s)+'</button>';
- const hint=knowledgeOnly?'只依据本地已审核资料回答':webFirst?'':webReady?'优先查知识库；没有结果会联网搜索。':'直接问就行，回答仅供参考。';
+ const inChat=Boolean(messages.length||waiting||loading);
+ const publishedAgents=state.agents.filter(x=>x.status==='published');
+ const assistantPills=publishedAgents.length>1?'<div class="td-assistants" role="tablist" aria-label="切换助手">'+publishedAgents.map(ag=>'<button type="button" class="td-pill'+(ag.id===a.id?' active':'')+'" data-action="chat" data-id="'+esc(ag.id)+'"><span class="dot"></span>'+esc(ag.name)+'</button>').join('')+'</div>':'';
+ const suggest=s=>'<button type="button" data-action="suggest" data-value="'+esc(s)+'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>'+esc(s)+'</button>';
+ const hint=knowledgeOnly?'仅依据本地已审核资料回答':webFirst?'联网搜索优先':webReady?'优先查知识库，不足时联网补充':'回答仅供参考，Enter 发送';
  const ask=(m,showAvatar=true)=>{
   const label=m.mode in modeLabel?modeLabel[m.mode]:'历史回答';
-  const avatar='<span class="mini-avatar'+(showAvatar?'':' ghost')+'" aria-hidden="true">'+(showAvatar?icon(a.icon):'')+'</span>';
-  return '<div class="message assistant">'+avatar+'<div class="bubble rich">'+(label?'<p class="answer-mode mode-'+esc(m.mode)+'">'+esc(label)+'</p>':'')+formatBubble(displayAnswer(m))+'</div></div>';
+  const avatar='<span class="td-bot-avatar'+(showAvatar?'':' ghost')+'" aria-hidden="true">'+(showAvatar?tdBrandSvg():'')+'</span>';
+  return '<div class="td-msg bot">'+avatar+'<div class="td-bubble rich"><div class="td-bot-meta"><span>'+esc(a.name)+'</span>'+(label?'<span class="src">'+esc(label)+'</span>':'')+'</div>'+formatBubble(displayAnswer(m))+'</div></div>';
  };
- const say=text=>'<div class="message user"><div class="bubble">'+esc(text)+'</div></div>';
- const history='<aside class="chat-history'+(historyOpen?' open':'')+'" id="chat-history" aria-label="对话历史"><div class="chat-history-head"><strong>对话历史</strong><div class="chat-history-head-actions"><button type="button" class="btn small chat-history-new" data-action="conversation-new">'+icon('plus')+'新对话</button><button type="button" class="chat-history-collapse" data-action="conversation-collapse-history" aria-label="收起对话历史" title="收起对话历史">'+icon('panelCollapse')+'</button></div></div><div class="chat-history-list">'+chatHistoryPanel(a.id,source)+'</div></aside><div class="chat-history-backdrop'+(historyOpen?' open':'')+'" data-action="conversation-close-history" aria-hidden="true"></div>';
- const head='<header class="chat-top"><div class="chat-top-row"><button type="button" class="btn text small chat-history-toggle" data-action="conversation-toggle-history" aria-label="打开对话历史">'+icon('clock')+'历史</button>'+((source==='gallery'||a.id!=='affairs')?`<a class="btn text small chat-back" href="#gallery" aria-label="返回找助手">${icon('chev')}返回找助手</a>`:'')+'<div class="chat-head"><div class="agent-icon '+a.color+'">'+icon(a.icon)+'</div><div><h2>'+esc(a.name)+'</h2>'+(isStudent()?'':'<small>'+docs.length+' 份已审核资料</small>')+'</div></div><span class="chat-status'+((!knowledgeOnly&&webReady)?'':' local')+'">'+(knowledgeOnly?'本地知识库':webReady?'联网搜索已开启':'本地资料优先')+'</span></div>'+chatStatusBanner()+'</header>';
- const body=loading
+ const say=text=>'<div class="td-msg user"><div class="td-bubble">'+esc(text)+'</div></div>';
+ const sbOpen=historyNarrow()?historyOpen:!historyCollapsed;
+ const history='<aside class="td-ai-sidebar'+(sbOpen?' open':'')+'" id="chat-history" aria-label="历史对话"><div class="td-sb-head"><button type="button" class="td-sb-new" data-action="conversation-new">'+icon('plus')+'<span>新建对话</span></button><div class="td-sb-search">'+icon('search')+'<input id="history-search" type="search" aria-label="搜索历史对话" placeholder="搜索历史对话…" value="'+esc(historyQuery)+'"></div></div><div class="td-sb-list">'+chatHistoryPanel(a.id,source)+'</div></aside><div class="chat-history-backdrop td-sb-backdrop'+(historyNarrow()&&historyOpen?' open':'')+'" data-action="conversation-close-history" aria-hidden="true"></div>';
+ const composer='<div class="td-composer-wrap">'+(chatErrors[errorKey]?'<div class="reason" role="alert" style="margin-bottom:10px">'+esc(chatErrors[errorKey])+'（没有生成成功回答，可重试）</div>':'')+'<form id="chat-form"><div class="td-composer"><textarea name="question" aria-label="输入问题" placeholder="'+esc(askPlaceholder||'例如：校园一卡通丢了怎么办？')+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><div class="td-composer-bar"><span class="td-composer-hint"></span><button class="td-send" type="submit" aria-label="发送">'+icon('arrow')+'</button></div></div></form></div>';
+ const features='<section class="td-ai-features"><div class="td-feat"><div class="fi">'+icon('book')+'</div><b>校园办事不迷路</b><span>一卡通补办、请假、教务选课和宿舍报修，直接问就能拿到步骤。</span></div><div class="td-feat"><div class="fi">'+icon('spark')+'</div><b>学习备考有人带</b><span>课程复习规划、四六级与竞赛资料，随时拆解思路不卡壳。</span></div><div class="td-feat"><div class="fi">'+icon('shield')+'</div><b>生活琐事秒上手</b><span>食堂窗口、快递驿站、水电缴费和校园指南，新生老生一问就懂。</span></div></section>';
+ const welcome='<section class="td-ai-hero"><h1>有什么校园问题，<em>直接问我</em></h1><p class="td-ai-note">'+esc(a.description||'')+'</p></section>'+assistantPills+chatStatusBanner()+composer+'<div class="td-quick">'+suggestions.map(suggest).join('')+'</div>'+features;
+ const thread=assistantPills+chatStatusBanner()+(loading
   ?'<div class="chat-loading" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>正在加载对话…</div>'
-  :messages.length||waiting
-  ?'<div class="messages chat-thread" id="messages" role="log" aria-label="对话记录" data-scope="'+esc(conversationScopeToken(scopeKey))+'">'+messages.map((m,i)=>m.role==='user'?say(m.text):ask(m,i===0||messages[i-1].role==='user')).join('')+(waiting?say(pendingChat.question)+'<div class="message assistant"><span class="mini-avatar" aria-hidden="true">'+icon(a.icon)+'</span><div class="bubble rich" id="chat-stream-bubble">'+(pendingChat.streamText?streamBubbleMarkup():'<p class="chat-typing" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>'+(knowledgeOnly?'正在查本地资料…':ai.ready?(webFirst?'正在联网检索…':'正在查资料或联网检索…'):'正在查找已有资料…')+'</p>')+'</div></div>':'')+'</div>'
-  :'<div class="chat-welcome"><div class="chat-welcome-inner"><h1 class="chat-greeting">你好，有什么可以帮你？</h1><p class="chat-sub">'+esc(a.description||'')+'</p><div class="chat-recommend"><p class="chat-recommend-title">为你推荐</p><div class="suggestions">'+suggestions.map(suggest).join('')+'</div></div></div></div>';
- return '<div class="chat-layout solo chat-v2-layout"><section class="chat-v2 has-history'+(historyCollapsed?' history-collapsed':'')+'">'+history+'<div class="chat-main"><button type="button" class="chat-history-expand" data-action="conversation-expand-history" aria-label="展开对话历史" title="展开对话历史">'+icon('panelExpand')+'</button>'+head+'<div class="chat-body">'+body+'</div><div class="composer chat-composer"><div class="chat-column">'+(chatErrors[errorKey]?'<div class="reason" role="alert">'+esc(chatErrors[errorKey])+'（没有生成成功回答，可重试）</div>':'')+'<form id="chat-form"><div class="composer-box"><textarea name="question" aria-label="输入问题" placeholder="'+esc(askPlaceholder||'例如：校园一卡通丢了怎么办？')+'" rows="1" required maxlength="500">'+esc(prefill)+'</textarea><div class="composer-actions"><span class="composer-hint">'+hint+'</span><button class="composer-send" type="submit" aria-label="发送">'+icon('arrow')+'</button></div></div></form><p class="composer-tip">回答仅供参考，重要事项请以学校最新通知为准；追问会结合当前对话理解。'+(me().role==='admin'?'Enter 发送，Shift + Enter 换行。':'')+'</p></div></div></div></section></div>';
+  :'<div class="td-thread" id="messages" role="log" aria-label="对话记录" data-scope="'+esc(conversationScopeToken(scopeKey))+'">'+messages.map((m,i)=>m.role==='user'?say(m.text):ask(m,i===0||messages[i-1].role==='user')).join('')+(waiting?say(pendingChat.question)+'<div class="td-msg bot"><span class="td-bot-avatar" aria-hidden="true">'+tdBrandSvg()+'</span><div class="td-bubble rich" id="chat-stream-bubble">'+(pendingChat.streamText?streamBubbleMarkup():'<p class="chat-typing" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>'+(knowledgeOnly?'正在查本地资料…':ai.ready?(webFirst?'正在联网检索…':'正在查资料或联网检索…'):'正在查找已有资料…')+'</p>')+'</div></div>':'')+'</div>')+composer;
+ return history+'<div class="td-ai-wrap'+(inChat?' in-chat':'')+'">'+(inChat?thread:welcome)+'</div>';
 }
 function adminUsersPanel(){
  const users=Array.isArray(state.users)?state.users:[];
@@ -1499,7 +1655,7 @@ function render(){
  if(account?.mustChangePwd&&r.page!=='login'){location.hash='#login';return}
  if(isStudent()&&['team','kb','admin'].includes(r.page)){if(location.hash!=='#board')location.hash='#board';return}
  if(r.page==='upload'&&!isStudent()){if(location.hash!=='#kb')location.hash='#kb';return}
- document.title=r.page==='home'?'校集':`${pageTitle(r)} · 校集`;
+ document.title=r.page==='home'?'TDHub':`${pageTitle(r)} · TDHub`;
  const pages={home:entrySplash,gallery,board:boardPage,help:helpPage,mine:myRequestsPage,upload,team,kb:kbPage,chat,admin,login:loginPage};
  const prev=r.page==='chat'?document.getElementById('messages'):null,prevTop=prev?prev.scrollTop:0,prevScope=prev?.dataset?.scope||'',prevNear=!prev||prev.scrollHeight-prev.scrollTop-prev.clientHeight<120;
  document.getElementById('app').innerHTML=shell(pages[r.page]());
@@ -1525,7 +1681,7 @@ function render(){
  updateBusy();syncPosterAutoplay(false)
 }
 function adminResetPasswordModal(id){modal('重置密码','<form id="admin-reset-form" data-id="'+esc(id)+'"><p class="small muted">留空会自动生成一次性初始密码。重置后旧会话立即失效，下次登录必须改密。</p><div class="field"><label for="admin-reset-pass">新初始密码</label><input id="admin-reset-pass" name="password" type="text" minlength="8" maxlength="72" placeholder="留空自动生成"></div><div class="modal-actions"><button class="btn" type="button" data-action="close">取消</button><button class="btn danger" type="submit">确认重置</button></div></form>');}
-function modal(title,body){const d=document.getElementById('modal');d.innerHTML=`<div class="modal-inner"><div class="modal-head"><h2 id="dialog-title">${title}</h2><button class="close" aria-label="关闭弹窗" data-action="close">${icon('close')}</button></div>${body}</div>`;d.setAttribute('aria-labelledby','dialog-title');if(!d.open)d.showModal()}
+function modal(title,body){const d=document.getElementById('modal');d.classList.remove('modal-v2');d.innerHTML=`<div class="modal-inner"><div class="modal-head"><h2 id="dialog-title">${title}</h2><button class="close" aria-label="关闭弹窗" data-action="close">${icon('close')}</button></div>${body}</div>`;d.setAttribute('aria-labelledby','dialog-title');if(!d.open)d.showModal()}
 function profileDialog(){
  if(!account)return goLogin();
  const src=listingImageUrl(account.avatar||''),name=account.displayName||'同学';
@@ -1683,6 +1839,12 @@ document.addEventListener('click',async e=>{
  if(a.action==='nav')return go(a.page);
  if(a.action==='theme-panel'){themePanelOpen=!themePanelOpen;return render()}
  if(a.action==='theme-set'){const next=a.value==='deepblue'?'deepblue':'light';setTheme(next);render();return toast('已切换为'+themeName(next))}
+ if(a.action==='theme-toggle'){const next=theme==='deepblue'?'light':'deepblue';setTheme(next);render();return toast(next==='deepblue'?'已切换为夜晚模式':'已切换为白天模式')}
+ if(a.action==='toggle-ai-sidebar'){if(historyNarrow())setHistoryOpen(!historyOpen);else setHistoryCollapsed(!historyCollapsed);return}
+ if(a.action==='open-publish-help'){return openPublishHelpModal()}
+ if(a.action==='board-cat'){boardCategoryFilter=a.value||'全部';return render()}
+ if(a.action==='board-reset-filters'){boardCategoryFilter='全部';boardSearchQuery='';boardDateFilter='all';boardDateCustom='';return render()}
+ if(a.action==='board-expired-toggle'){boardExpiredExpanded=!boardExpiredExpanded;return render()}
  if(a.action==='auth-open'){if(!account)goLogin();return}
  if(a.action==='open-profile'){if(!account)return goLogin();profileDialog();return}
  if(a.action==='auth-tab'){authMode=a.value==='register'?'register':'login';authForgot=false;return render()}
@@ -1908,8 +2070,9 @@ document.addEventListener('submit',async e=>{
    if(!longTerm){payload.windowDay=get('windowDay')||'today';payload.windowStartTime=get('windowStartTime');payload.windowEndTime=get('windowEndTime')}
    clearBoardImagePreview();
    applyResult(await api('board/create',payload));
+   if(f.closest?.('dialog')&&document.getElementById('modal')?.open)closeModal();
    toast(boardReviewMode?'已提交，等待管理员审核通过后才会生效':(longTerm?'已登记，长期有效，直到你下架':'已登记，只会在设定的时段内被匹配'));
-   boardNeedsRefresh=true;render();
+   boardNeedsRefresh=false;await loadBoard();render();
   }catch(err){toast(err.message)}
   finally{if(button&&button.isConnected)button.disabled=false}
   return;
@@ -1990,8 +2153,27 @@ document.addEventListener('change',e=>{
 document.addEventListener('change',e=>{
  if(e.target.id!=='board-start-time'&&e.target.id!=='board-end-time')return;
  setBoardHoursActive(null);
- const start=document.getElementById('board-start-time'),end=document.getElementById('board-end-time');
- updateBoardHoursNote(start&&end?'自定义时段：'+start.value+'—'+end.value:'自定义时段');
+ computeWindowPreview();
+});
+document.addEventListener('input',e=>{
+ if(e.target.id==='history-search'&&!e.isComposing){
+  historyQuery=e.target.value;
+  const listEl=document.querySelector('.td-sb-list');
+  const r=route();
+  if(listEl&&r.page==='chat')listEl.innerHTML=chatHistoryPanel(r.id,r.source||'');
+  return;
+ }
+ if(e.target.id==='board-search'&&!e.isComposing){
+  const pos=e.target.selectionStart;
+  boardSearchQuery=e.target.value;
+  render();
+  const el=document.getElementById('board-search');
+  if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch{}}
+ }
+});
+document.addEventListener('click',e=>{
+ const openMenu=document.querySelector('.td-me-menu[open]');
+ if(openMenu&&!openMenu.contains(e.target))openMenu.removeAttribute('open');
 });
 document.addEventListener('visibilitychange',()=>syncPosterAutoplay(false));
 window.addEventListener('hashchange',()=>{const page=route().page;if(page==='home'||page==='login')menuOpen=false;if(page==='board'||page==='help'||page==='mine')boardNeedsRefresh=true;render();window.scrollTo(0,0)});
