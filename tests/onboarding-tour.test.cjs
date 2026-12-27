@@ -87,9 +87,9 @@ globalThis.__tour=()=>({
 }
 
 const STUDENT_VISIBLE=[
- '#site-menu .nav-link[href="#chat/affairs"]','#chat-form textarea','.chat-history-toggle',
- '#site-menu .nav-link[href="#gallery"]','#site-menu .nav-link[href="#board"]','#site-menu .nav-link[href="#help"]',
- '#site-menu .nav-link[href="#upload"]','.sidebar-general-title'
+ '.td-seg-btn[href="#chat/affairs"]','#chat-form textarea','.td-sb-toggle',
+ 'summary.td-me','.td-seg-btn[href="#board"]','.td-seg-btn[href="#help"]',
+ '.td-seg-btn[href="#upload"]','.sidebar-general-title'
 ];
 
 function signIn(app,profile='student',role='user'){
@@ -105,7 +105,7 @@ test('T1 已登录且无记录时自动开始在第 1 步',()=>{
  assert.equal(snap.active,true);
  assert.equal(snap.index,0);
  assert.equal(snap.total,9);
- assert.match(snap.html,/欢迎来到校集/);
+ assert.match(snap.html,/欢迎来到TDHub/);
  assert.match(snap.html,/1 \/ 9/);
 });
 
@@ -180,7 +180,7 @@ test('T7 学生看到资料贡献，校集团队与管理员按各自菜单调�
  assert.equal(s.total,9);
 
  const teamVisible=STUDENT_VISIBLE.filter(sel=>!sel.includes('#upload')).concat([
-  '#site-menu .nav-link[href="#team"]','#site-menu .nav-link[href="#kb"]'
+  '.td-seg-btn[href="#team"]','.td-seg-btn[href="#kb"]'
  ]);
  const team=loadApp({visible:teamVisible});
  signIn(team,'team');
@@ -191,7 +191,7 @@ test('T7 学生看到资料贡献，校集团队与管理员按各自菜单调�
  assert.ok(!t.titles.includes('资料贡献'));
  assert.ok(!t.titles.includes('审核管理'));
 
- const adminVisible=teamVisible.concat(['#site-menu .nav-link[href="#admin"]']);
+ const adminVisible=teamVisible.concat(['.td-seg-btn[href="#admin"]']);
  const admin=loadApp({visible:adminVisible});
  signIn(admin,'admin');
  vm.runInContext('render()',admin.context);
@@ -200,7 +200,7 @@ test('T7 学生看到资料贡献，校集团队与管理员按各自菜单调�
 });
 
 test('T8 目标不存在时自动跳过该步骤',async()=>{
- const app=loadApp({visible:STUDENT_VISIBLE.filter(sel=>sel!=='.chat-history-toggle')});
+ const app=loadApp({visible:STUDENT_VISIBLE.filter(sel=>sel!=='.td-sb-toggle')});
  signIn(app);
  vm.runInContext('render()',app.context);
  await app.fire('tour-next',true);
