@@ -97,6 +97,8 @@ test('top-bar login opens the login route and remembers only an internal return'
   assert.equal(vm.runInContext('safeAuthReturn("#help")',context),'#help');
   assert.equal(vm.runInContext('safeAuthReturn("#mine")',context),'#mine');
   assert.equal(vm.runInContext('safeAuthReturn("#chat/affairs")',context),'#chat/affairs');
+  assert.equal(vm.runInContext('safeAuthReturn("#chat/life/gallery/ai")',context),'#chat/life/gallery/ai');
+  assert.equal(vm.runInContext('safeAuthReturn("#chat/life/evil/x")',context),'');
  });
 });
 
@@ -181,10 +183,10 @@ test('login returns to the internal page that asked, and drops an external next'
  assert.match(snap.app,/class="sidebar-general"/);
  assert.match(snap.app,/aria-label="通用"[\s\S]*data-action="auth-logout"/);
  assert.doesNotMatch(vm.runInContext('identityBar()',login.context),/auth-logout/);
- assert.match(snap.app,/class="shell menu-open"/);
- assert.match(snap.app,/class="sidebar is-open"/);
- assert.match(snap.app,/aria-expanded="true"/);
- assert.match(snap.app,/aria-label="收起菜单"/);
+ assert.match(snap.app,/class="td-shell"/);
+ assert.match(snap.app,/class="td-topbar"/);
+ assert.match(snap.app,/aria-label="主导航"/);
+ assert.match(snap.app,/class="td-me-link active" href="#gallery" aria-current="page"/);
  assert.doesNotMatch(snap.app,/menu-close/);
  assert.equal(snap.toast,'登录成功');
 
@@ -244,21 +246,18 @@ test('internal navigation keeps the dashboard open while entry and login close i
  assert.equal(vm.runInContext('menuOpen',context),false);
 });
 
-test('docked dashboard reserves width instead of covering the content',()=>{
+test('sticky topbar and the AI history sidebar reserve width instead of covering the content',()=>{
  const css=fs.readFileSync(path.join(__dirname,'../dist/styles.css'),'utf8');
- assert.match(css,/\.shell\{[^}]*--nav-w:clamp\(224px,17vw,252px\)/);
- assert.match(css,/\.menu-square\{[^}]*width:42px;height:42px/);
- assert.match(css,/\.menu-square \.icon\{width:20px;height:20px/);
- assert.match(css,/\.shell>\.sidebar\{[^}]*padding:16px 16px 20px/);
- assert.match(css,/\.shell>\.sidebar \.nav-link\{[^}]*padding:9px 11px/);
- assert.match(css,/\.shell\.menu-open \.menu-square\{display:none\}/);
- assert.match(css,/\.shell>\.sidebar \.sidebar-collapse\{[^}]*width:36px;height:36px/);
- assert.match(appSource,/class="sidebar-collapse" data-action="menu" aria-label="收起侧边栏"/);
- assert.match(appSource,/menu-square" data-action="menu"[\s\S]*?icon\('panelExpand'\)/);
- assert.match(css,/\.shell\.menu-open>\.main\{margin-left:var\(--nav-w\)\}/);
- assert.match(css,/\.shell>\.main\{[^}]*transition:margin-left \.34s/);
- assert.match(css,/@media\(min-width:1280px\)/);
- assert.match(css,/\.shell\.menu-open \.topbar\{padding-left:40px\}/);
+ assert.match(css,/\.td-topbar\{[\s\S]*?position:sticky;top:0/);
+ assert.match(css,/\.td-shell\{min-height:100vh;display:flex;flex-direction:column/);
+ assert.match(css,/\.td-main\{flex:1;width:100%;max-width:1180px/);
+ assert.match(css,/\.td-shell\.sb-open\.on-ai \.td-main-ai\{padding-left:268px\}/);
+ assert.match(css,/\.td-ai-sidebar\{[\s\S]*?position:fixed;top:68px;left:0;bottom:0;width:268px/);
+ assert.match(css,/@media \(max-width:1080px\)\{[\s\S]*?\.td-shell\.sb-open\.on-ai \.td-main-ai\{padding-left:0\}/);
+ assert.match(css,/@media \(max-width:1080px\)\{[\s\S]*?\.td-ai-sidebar\{width:min\(300px,86vw\)/);
+ assert.match(appSource,/class="td-topbar"/);
+ assert.match(appSource,/class="td-brand-cluster"/);
+ assert.match(appSource,/data-action="toggle-ai-sidebar"/);
  assert.doesNotMatch(css,/menu-close/);
  assert.doesNotMatch(appSource,/menu-close/);
 });

@@ -411,7 +411,7 @@ test('gitignored poster files are served locally and missing files do not break 
   assert.doesNotMatch(leak.body.toString('utf8'),/do-not-serve/);
  }
  assert.equal(page.status,200);
- assert.match(page.body.toString('utf8'),/校集/);
+ assert.match(page.body.toString('utf8'),/TDHub/);
  assert.equal(posted.status,405);
  const emptyDir=fs.mkdtempSync(path.join(os.tmpdir(),'campus-posters-empty-'));
  const empty=createApp({dataDir:path.join(emptyDir,'data'),configFile:path.join(emptyDir,'config.json'),boardFile:path.join(emptyDir,'board.json')});

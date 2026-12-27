@@ -93,7 +93,16 @@ test('retrieval bullets keep titles without exposing source URLs',async t=>{
 });
 test('greetings give local guidance without pretending the model was contacted',async t=>{
  const {request}=await setup(t,()=>{throw Error('must not call')});const r=await request('chat',{agentId:'affairs',question:'你好'});
- assert.equal(r.message.mode,'local');assert.match(r.message.text,/校园办事助手/);assert.equal(r.ai.usedToday,0);
+ assert.equal(r.message.mode,'local');assert.match(r.message.text,/我是通达AI/);assert.equal(r.ai.usedToday,0);
+});
+test('direct 通达AI identity uses 通达AI while gallery 校园办事助手 keeps its own name',async t=>{
+ const {request}=await setup(t,()=>{throw Error('must not call')});
+ const direct=await request('chat',{agentId:'affairs',question:'你是谁'});
+ assert.equal(direct.message.mode,'local');
+ assert.match(direct.message.text,/^我是通达AI，负责校园生活、办事和学习问答。/);
+ const gallery=await request('chat',{agentId:'affairs',question:'你是谁',scope:'gallery'});
+ assert.equal(gallery.message.mode,'local');
+ assert.match(gallery.message.text,/^我是校园办事助手，负责/);
 });
 test('configured greetings call the cloud model and return its actual reply without invented citations',async t=>{
  let calls=0;const {request}=await setup(t,async()=>{calls++;return modelResponse('你好，我是通达AI，有什么可以帮你？',[])});
@@ -1122,7 +1131,7 @@ state={version:2,agents:[{id:'life',name:'校园生活助手',status:'published'
 ai={ready:false,provider:'doubao',dailyLimit:50,usedToday:0};
 globalThis.__kb=kbPage();
 globalThis.__html=admin();
-const dialogEl={innerHTML:'',open:false,setAttribute(){},showModal(){this.open=true}};
+const dialogEl={innerHTML:'',open:false,classList:{add(){},remove(){}},setAttribute(){},showModal(){this.open=true}};
 document.getElementById=id=>id==='modal'?dialogEl:{innerHTML:'',classList:{add(){},remove(){}},setAttribute(){}};
 viewDoc('d4');
 globalThis.__doc=dialogEl.innerHTML;
